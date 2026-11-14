@@ -1,0 +1,18 @@
+{
+  "ru-RU": {
+    "hint": "A — выбрать   B — назад   View — язык",
+    "unavailable": "Это действие пока недоступно в меню Xbox.",
+    "language": "Язык: русский",
+    "audioFailure": "Аудио не загружено; подробности в xbox-probe.log.",
+    "startupFailure": "Меню не удалось запустить; подробности в xbox-probe.log.",
+    "runtimeFailure": "Игра не может продолжить работу; подробности в xbox-probe.log."
+  },
+  "be-BY": {
+    "hint": "A — выбраць   B — назад   View — мова",
+    "unavailable": "Гэта дзеянне пакуль недаступнае ў меню Xbox.",
+    "language": "Мова: беларуская",
+    "audioFailure": "Аўдыё не загружана; падрабязнасці ў xbox-probe.log.",
+    "startupFailure": "Меню не ўдалося запусціць; падрабязнасці ў xbox-probe.log.",
+    "runtimeFailure": "Гульня не можа працягнуць працу; падрабязнасці ў xbox-probe.log."
+  }
+}

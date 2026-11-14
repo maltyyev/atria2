@@ -36,7 +36,8 @@ public sealed record SaveMenuDrawCommand(
     ushort Color = 0,
     bool Small = false,
     SaveMenuTextStyle Style = SaveMenuTextStyle.Solid,
-    string Text = ""
+    string Text = "",
+    bool Wrap = false
 );
 /// <summary>421d20/4226a0/423050 and42ad20/42b520/42bfd0. Compose over fresh saveload.bmp.</summary>
 public sealed class SaveLoadMenuRenderer
@@ -76,7 +77,7 @@ public sealed class SaveLoadMenuRenderer
 
         var ops = new List<SaveMenuDrawCommand>();
         void Box(SaveMenuPrimitive kind, int x, int y, int a, int b, ushort color = 0) => ops.Add(new(kind, x, y, a, b, color));
-        void Text(string text, int x, int y, SaveMenuTextStyle style = SaveMenuTextStyle.Solid, bool sm = false, ushort color = 0, int w = 0, int h = 24) => ops.Add(new(SaveMenuPrimitive.Text, x, y, w, h, Color: color, Small: sm, Style: style, Text: text));
+        void Text(string text, int x, int y, SaveMenuTextStyle style = SaveMenuTextStyle.Solid, bool sm = false, ushort color = 0, int w = 0, int h = 24, bool wrap = false) => ops.Add(new(SaveMenuPrimitive.Text, x, y, w, h, Color: color, Small: sm, Style: style, Text: text, Wrap: wrap));
         void Pair(string text, int x, int y, SaveMenuTextStyle style, bool sm = false, bool flash = false, int shadowX = 1, int shadowY = 1, int w = 0)
         {
             Text(text, x + shadowX, y + shadowY, sm: sm, w: w);
@@ -205,8 +206,13 @@ public sealed class SaveLoadMenuRenderer
         // This supplied diagnostic is an explicit native-engine extension: original CRT errors had no recovered safe modal.
         if (!string.IsNullOrEmpty(safetyFailureLabel))
         {
-            ModalBox(160, 128, 292, 36, 8, 0);
-            Pair(safetyFailureLabel, 192, 150, SaveMenuTextStyle.Title);
+            const int maximumFailureLength = 512;
+            // Keep malformed exception details from expanding the wrapped diagnostic without bound.
+            string boundedFailure = safetyFailureLabel.Length <= maximumFailureLength ? safetyFailureLabel : safetyFailureLabel[..(maximumFailureLength - 3)] + "...";
+            ModalBox(48, 96, 516, 228, 15, 6);
+            Box(SaveMenuPrimitive.Fill, 62, 110, 516, 228, NativeUiPalette.ModalTint);
+            Text(boundedFailure, 80, 126, sm: true, color: 0xffff, w: 480, h: 160, wrap: true);
+            Text(GameText.Get("ui.controls.back"), 80, 306, sm: true, color: 0xffff, w: 480, h: 20);
         }
 
         return ops.AsReadOnly();
@@ -241,7 +247,7 @@ public sealed class SaveLoadMenuRenderer
                     if (op.A > 0)
                     {
                         TextBoxRaster.Draw(font, op.Text, target, 640, 480, 640, new(op.X, op.Y, op.X + op.A, op.Y + op.B), op.Color,
-                            op.Style == SaveMenuTextStyle.Solid ? default : Palette(op.Style));
+                            op.Style == SaveMenuTextStyle.Solid ? default : Palette(op.Style), wrap: op.Wrap);
                     }
                     else if (op.Style == SaveMenuTextStyle.Solid)
                     {

@@ -27,8 +27,7 @@ public sealed partial class GameSession
         var window = probeHost.Window;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(session.PersistenceStore.GetSlotPath(0))!);
-            File.Copy(fixture, session.PersistenceStore.GetSlotPath(0));
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             session.LoadSessionSlot(0);
             int legacyWorld = session.state.WorldIndex;
             var map = session.map!;

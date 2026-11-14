@@ -21,6 +21,7 @@ using Atria.Core.Resources.Localization;
 using Atria.Core.Resources.Sprites;
 using Atria.Core.Runtime.Input;
 using Atria.Core.Runtime.Timing;
+using Atria.Infrastructure.Persistence;
 using Atria.Platforms.Windows.Win32;
 using Tests.Core.Localization;
 using Tests.Core.Script;
@@ -144,10 +145,13 @@ public static class LiveLanguageTests
         var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(resources, "BATTLE.CFG")));
         var controls = ControlProfile.Defaults(bindings);
         var audio = new NativeSettingsState();
-        var store = new UserPreferencesStore(Path.Combine(temporary, "config"), resources);
+        var persistence = new FileGamePersistenceServices(temporary, resources);
+        string profileId = persistence.OpenPlayerProfiles(number => "Profile" + number).ActiveId;
+        var store = persistence.OpenPreferences(profileId);
+        string preferencesPath = Path.Combine(temporary, "profiles", profileId, "config", "preferences.json");
         store.Write(new(controls, audio, bindings));
-        string oldPreferences = File.ReadAllText(store.FilePath).Replace("  \"language\": \"ru-RU\",", "");
-        File.WriteAllText(store.FilePath, oldPreferences);
+        string oldPreferences = File.ReadAllText(preferencesPath).Replace("  \"language\": \"ru-RU\",", "");
+        File.WriteAllText(preferencesPath, oldPreferences);
         Check(store.Read(bindings).Language == "ru-RU", "old preferences need no reset");
         using var archive = BinderArchive.Open(Path.Combine(resources, "AT2SPR.000"));
         var tiles = SpriteFile.Decode(archive.ReadMember(archive.FindResource("ETC"u8)));
@@ -171,7 +175,7 @@ public static class LiveLanguageTests
         input.Poll(keys, pressed, mouse, true, 3);
         menu.Update();
         Check(menu.Closed && store.Read(bindings).Language == "be-BY", "back does not lose immediately applied language");
-        File.WriteAllText(store.FilePath, File.ReadAllText(store.FilePath).Replace("be-BY", "../invalid"));
+        File.WriteAllText(preferencesPath, File.ReadAllText(preferencesPath).Replace("be-BY", "../invalid"));
         Check(store.Read(bindings).Language == "ru-RU" && store.Read(bindings).Audio.Music == audio.Music, "invalid language falls back without losing preferences");
     }
 

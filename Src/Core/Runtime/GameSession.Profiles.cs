@@ -1,6 +1,7 @@
 using Atria.Core.Game;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.Settings;
+using Atria.Core.Contracts.Persistence;
 using Atria.Core.Persistence.Controls;
 using Atria.Core.Persistence.Profiles;
 using Atria.Core.Persistence.Settings;
@@ -15,10 +16,9 @@ namespace Atria.Core.Runtime;
 
 public sealed partial class GameSession
 {
-    private readonly PlayerProfileStore playerProfiles;
+    private readonly IPlayerProfileStore playerProfiles;
     private readonly ControlBindings defaultBindings;
     private bool hasStartedGame;
-    private string ActiveProfileDirectory => playerProfiles.DirectoryFor(playerProfiles.Active);
     private bool CanChangeProfile => !hasStartedGame && state.Mode == GameMode.MainMenu && !menu.Confirmation;
     private static string DefaultProfileName(long number) => GameText.Format("ui.profiles.defaultName", ("number", number));
 
@@ -26,7 +26,7 @@ public sealed partial class GameSession
     {
         if (!CanChangeProfile) throw new InvalidOperationException("Cannot switch player profile during a game.");
         if (profile.Id == playerProfiles.ActiveId) return;
-        var store = new UserPreferencesStore(Path.Combine(playerProfiles.DirectoryFor(profile), "config"), root);
+        var store = hostServices.Persistence.OpenPreferences(profile.Id);
         var saved = store.Read(defaultBindings);
         var catalog = new LocalizationCatalog(GameText.Current.Root, saved.Language);
         if (catalog.Issues.Any(issue => issue.IsError))

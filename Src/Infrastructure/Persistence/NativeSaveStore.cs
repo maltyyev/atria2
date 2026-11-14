@@ -1,45 +1,23 @@
-using Atria.Core.Game;
-using Atria.Core.Game.Progression;
+using Atria.Core.Persistence;
+using Atria.Core.Contracts.Persistence;
 using Atria.Core.Game.World;
 using Atria.Core.Presentation.Exploration;
-using Atria.Core.Resources;
-using Atria.Core.Resources.World;
 
-namespace Atria.Core.Persistence;
+namespace Atria.Infrastructure.Persistence;
 
-public enum SaveSlotStatus
-{
-    Empty,
-    Native,
-    LegacyUnverified,
-    Invalid,
-    Unreadable
-}
-
-public readonly record struct SaveGameDate(int Year, int Month, int Day);
-public sealed record SaveSlotInfo(
-    int Index,
-    SaveSlotStatus Status,
-    LegacySlotMetadata Metadata,
-    SaveGameDate Date,
-    string? Failure = null,
-    bool Automatic = false,
-    bool IsNew = false,
-    DateTime WrittenUtc = default,
-    string Reason = "",
-    LocationTitle? Location = null
-);
-public sealed record SaveSlotContent(NativeSaveImage? Native, LegacySaveImage? Legacy);
 /// <summary>Unbounded manual slots and a bounded rotating autosave bank in an explicit writable directory.</summary>
-public sealed class NativeSaveStore
+internal sealed class NativeSaveStore : ISaveGameStore
 {
     private readonly string directory, originalDirectory;
+    private readonly IStoragePathPolicy pathPolicy;
     private readonly Dictionary<int, CachedSlot> metadataCache = [];
     private sealed record CachedSlot(long Length, DateTime WrittenUtc, SaveSlotInfo Info);
-    public NativeSaveStore(string directory, string originalResourceDirectory)
+
+    internal NativeSaveStore(string directory, string originalResourceDirectory, IStoragePathPolicy pathPolicy)
     {
         this.directory = Path.GetFullPath(directory);
-        originalDirectory = ResolveDirectory(Path.GetFullPath(originalResourceDirectory));
+        this.pathPolicy = pathPolicy ?? throw new ArgumentNullException(nameof(pathPolicy));
+        originalDirectory = this.pathPolicy.ResolveOriginalDirectory(originalResourceDirectory);
         EnsureSafeDirectory();
     }
 
@@ -101,6 +79,7 @@ public sealed class NativeSaveStore
     {
         try
         {
+            EnsureSafeSlotFile(id);
             var file = new FileInfo(GetSlotPath(id));
             if (file.Exists && metadataCache.TryGetValue(id, out var cached) && cached.Length == file.Length && cached.WrittenUtc == file.LastWriteTimeUtc)
             {
@@ -158,24 +137,8 @@ public sealed class NativeSaveStore
         }
     }
 
-    private LocationTitle? ReadLocation(int mode, LegacySlotMetadata metadata, SessionRuntimeSnapshot? runtime)
-    {
-        switch (mode)
-        {
-            case GameMode.World:
-                return LocationTitle.World(metadata.AreaIndex, includeSuffix: true);
-            case GameMode.Town:
-            case GameMode.Interior:
-            case GameMode.Inn:
-            case GameMode.Shop:
-                return LocationTitle.Town(metadata.TownId);
-            case GameMode.Dungeon when runtime?.Dungeon is { } dungeon:
-                return LocationTitle.Dungeon(AmfMap.Parse(GameResources.Read(originalDirectory, "AT2AMF.000", dungeon.Map.Member)));
-            default:
-                // Unsupported historical formats retain their original caption; never infer identity from text.
-                return null;
-        }
-    }
+    private LocationTitle? ReadLocation(int mode, LegacySlotMetadata metadata, SessionRuntimeSnapshot? runtime) =>
+        SaveSlotLocationResolver.Resolve(originalDirectory, mode, metadata, runtime);
 
     public void WriteAutomatic(NativeSaveImage image, int limit)
     {
@@ -221,6 +184,7 @@ public sealed class NativeSaveStore
     public SaveSlotContent? ReadSlot(int slot)
     {
         EnsureSafeDirectory();
+        EnsureSafeSlotFile(slot);
         string path = GetSlotPath(slot);
         if (!File.Exists(path))
         {
@@ -319,8 +283,8 @@ public sealed class NativeSaveStore
         }
 
         string backupDirectory = Path.Combine(directory, backupFolder);
-        string expected = Path.Combine(ResolveDirectory(directory), backupFolder);
-        if (!string.Equals(ResolveDirectory(backupDirectory), expected, StringComparison.OrdinalIgnoreCase))
+        string expected = Path.Combine(ResolveWritableDirectory(directory), backupFolder);
+        if (!string.Equals(ResolveWritableDirectory(backupDirectory), expected, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Redirected migration backup directory.");
 
         Directory.CreateDirectory(backupDirectory);
@@ -358,35 +322,16 @@ public sealed class NativeSaveStore
 
     private void EnsureSafeDirectory()
     {
-        string resolved = ResolveDirectory(directory);
-        if (string.Equals(resolved, originalDirectory, StringComparison.OrdinalIgnoreCase)
-|| resolved.StartsWith(originalDirectory.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException("Save output cannot be the original resource directory or any child directory.");
-        }
+        pathPolicy.EnsureSaveDirectory(directory, originalDirectory);
     }
 
-    private static string ResolveDirectory(string path)
+    private string ResolveWritableDirectory(string path) => pathPolicy.ResolveWritableDirectory(path);
+
+    private void EnsureSafeSlotFile(int slot)
     {
-        string current = Path.GetPathRoot(path) ?? throw new InvalidDataException("Save path has no root.");
-        foreach (string part in path[current.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
-        {
-            if (part.Length == 0)
-            {
-                continue;
-            }
-
-            current = Path.Combine(current, part);
-            var info = new DirectoryInfo(current);
-            if (info.LinkTarget is not null)
-            {
-                var target = info.ResolveLinkTarget(true) ?? throw new InvalidDataException("Save path link cannot be resolved.");
-                current = target.FullName;
-            }
-        }
-
-        return Path.GetFullPath(current).TrimEnd(Path.DirectorySeparatorChar);
+        pathPolicy.EnsureSaveFile(GetSlotPath(slot));
     }
+
 
     private static void CheckSlot(int slot)
     {

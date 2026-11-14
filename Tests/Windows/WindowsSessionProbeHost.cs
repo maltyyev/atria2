@@ -18,6 +18,8 @@ using Atria.Platforms.Windows.Audio;
 using Atria.Platforms.Windows.Render;
 using Atria.Platforms.Windows.Video;
 using Atria.Platforms.Windows.Win32;
+using Atria.Infrastructure.Persistence;
+using Atria.Core.Persistence.Profiles;
 
 namespace Tests.Windows;
 
@@ -43,9 +45,10 @@ internal static class WindowsSessionProbeHost
             owned.Add(faces);
             rasterizer = new DirectWriteRasterizer();
             var services = new GameHostServices(Path.Combine(AppContext.BaseDirectory, "assets"), new XInputDevice(),
-                (path, skip, volume, duration) => MoviePlayer.Play(path, window, presenter, audio, skip, volume, duration), rasterizer);
+                (path, skip, volume, duration) => MoviePlayer.Play(path, window, presenter, audio, skip, volume, duration), rasterizer,
+                new FileGamePersistenceServices(output, root));
             var session = GameSession.CreateProbeSession(root, window, presenter, audio, music, faces, maximumSeconds, muted, output, services);
-            return new(session, window, rasterizer, new Lifetime(owned.ToArray()));
+            return new(session, window, rasterizer, new Lifetime(owned.ToArray()), (slot, bytes) => SeedSave(output, slot, bytes));
         }
         catch
         {
@@ -76,9 +79,10 @@ internal static class WindowsSessionProbeHost
             owned.Add(faces);
             rasterizer = new DirectWriteRasterizer();
             var services = new GameHostServices(Path.Combine(AppContext.BaseDirectory, "assets"), new XInputDevice(),
-                (path, skip, volume, duration) => MoviePlayer.Play(path, nativeWindow, presenter, audio, skip, volume, duration), rasterizer);
+                (path, skip, volume, duration) => MoviePlayer.Play(path, nativeWindow, presenter, audio, skip, volume, duration), rasterizer,
+                new FileGamePersistenceServices(output, root));
             var session = GameSession.CreateProbeSession(root, window, presenter, audio, music, faces, maximumSeconds, muted, output, services);
-            return new(session, window, rasterizer, new Lifetime(owned.ToArray()));
+            return new(session, window, rasterizer, new Lifetime(owned.ToArray()), (slot, bytes) => SeedSave(output, slot, bytes));
         }
         catch
         {
@@ -87,6 +91,14 @@ internal static class WindowsSessionProbeHost
             catch { }
             throw;
         }
+    }
+
+    private static void SeedSave(string output, int slot, byte[] bytes)
+    {
+        string directory = Path.Combine(output, "profiles", PlayerProfileRules.FirstId, "saves");
+        Directory.CreateDirectory(directory);
+        string filename = slot < 0 ? $"auto{-slot:000}.sav" : $"atria{slot:000}.sav";
+        File.WriteAllBytes(Path.Combine(directory, filename), bytes);
     }
 
     /// <summary>Checks reverse-order disposal and cleanup after one owned resource throws.</summary>

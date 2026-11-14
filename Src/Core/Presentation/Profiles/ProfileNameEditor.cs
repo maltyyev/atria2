@@ -41,7 +41,7 @@ internal sealed class ProfileNameEditor
     {
         if (value.Length == 0) return;
         string candidate = (replaceOnType ? "" : Text) + value;
-        if (new StringInfo(candidate).LengthInTextElements <= PlayerProfileStore.MaximumNameLength)
+        if (new StringInfo(candidate).LengthInTextElements <= PlayerProfileRules.MaximumNameLength)
         {
             Text = candidate;
             replaceOnType = false;
@@ -67,7 +67,7 @@ internal sealed class ProfileNameEditor
 
     internal void Accept()
     {
-        try { Result = PlayerProfileStore.ValidateName(Text); Closed = true; }
+        try { Result = PlayerProfileRules.ValidateName(Text); Closed = true; }
         catch (ArgumentException) { Error = GameText.Get("ui.profiles.invalidName"); }
     }
 

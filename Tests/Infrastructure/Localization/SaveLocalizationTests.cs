@@ -23,8 +23,9 @@ using Atria.Core.Runtime;
 using Tests.Core.Combat;
 using Tests.Core.Persistence;
 using Tests.Core.Script;
+using Atria.Infrastructure.Persistence;
 
-namespace Tests.Core.Localization;
+namespace Tests.Infrastructure.Localization;
 
 internal static class SaveLocalizationTests
 {
@@ -35,7 +36,7 @@ internal static class SaveLocalizationTests
         Directory.CreateDirectory(directory);
         try
         {
-            var store = new NativeSaveStore(directory, root);
+            var store = new NativeSaveStore(directory, root, new DesktopStoragePathPolicy());
             var shops = LegacyShopProjection.DecodeAll(new byte[30 * 612]);
             var state = new GameState { Year = 1450, Month = 3, Day = 14 };
             var areas = new WorldAreaStore();

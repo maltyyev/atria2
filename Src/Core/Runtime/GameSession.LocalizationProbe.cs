@@ -28,8 +28,7 @@ public sealed partial class GameSession
         var window = probeHost.Window;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(session.PersistenceStore.GetSlotPath(0))!);
-            File.Copy(fixture, session.PersistenceStore.GetSlotPath(0));
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             session.LoadSessionSlot(0);
             byte[] state = NativeGameStateCodec.Encode(session.state);
             byte[] context = session.CaptureSaveImage(session.state.Mode, true, "").Context.Payload.ToArray();

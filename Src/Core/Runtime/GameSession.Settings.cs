@@ -1,6 +1,7 @@
 using Atria.Core.Game.Navigation;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.Settings;
+using Atria.Core.Contracts.Persistence;
 using Atria.Core.Persistence.Controls;
 using Atria.Core.Persistence.Settings;
 using Atria.Core.Presentation.Controls;
@@ -16,14 +17,14 @@ namespace Atria.Core.Runtime;
 public sealed partial class GameSession
 {
     private readonly NativeSettingsState settings = new();
-    private UserPreferencesStore? preferencesStore;
+    private IUserPreferencesStore? preferencesStore;
     private ControlProfile? initialControlProfile;
     private ControlBindings? configuredSettingsBindings;
     private ushort[]? optionBackground;
     private ControlSettingsMenu? modernSettings;
-    private ControlBindings InitializeSettings(string outputDirectory, ControlBindings originalBindings)
+    private ControlBindings InitializeSettings(ControlBindings originalBindings)
     {
-        preferencesStore = new(outputDirectory, root);
+        preferencesStore = hostServices.Persistence.OpenPreferences(playerProfiles.ActiveId);
         var saved = preferencesStore.Read(originalBindings);
         GameText.Use(new LocalizationCatalog(GameText.Current.Root, saved.Language));
         settings.Set(saved.Audio.Music, saved.Audio.Effects, saved.Audio.ThirdOption);

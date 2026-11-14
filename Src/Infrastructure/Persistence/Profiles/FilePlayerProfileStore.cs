@@ -1,53 +1,61 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Atria.Core.Game.Progression;
-using Atria.Core.Resources;
+using Atria.Core.Contracts.Persistence;
+using Atria.Core.Persistence.Profiles;
 
-namespace Atria.Core.Persistence.Profiles;
-
-internal sealed record PlayerProfile(string Id, long Number, string Name);
+namespace Atria.Infrastructure.Persistence.Profiles;
 
 /// <summary>Names are display text; only generated IDs are used as directory names.</summary>
-internal sealed class PlayerProfileStore
+internal sealed class FilePlayerProfileStore : IPlayerProfileStore
 {
-    internal const int MaximumNameLength = 40;
-    private const string FirstId = "00000000000000000000000000000001";
+    private const string FirstId = PlayerProfileRules.FirstId;
     private readonly string root;
     private readonly string catalogPath;
+    private readonly IStoragePathPolicy pathPolicy;
     private PlayerProfile[] profiles = [];
     public IReadOnlyList<PlayerProfile> Profiles => profiles;
     public string ActiveId { get; private set; } = "";
     public PlayerProfile Active => profiles.Single(p => p.Id == ActiveId);
-    public string DirectoryFor(PlayerProfile profile)
+    private string DirectoryFor(PlayerProfile profile)
     {
-        ValidateId(profile.Id);
+        PlayerProfileRules.ValidateId(profile.Id);
         return Path.Combine(root, "profiles", profile.Id);
     }
 
-    public PlayerProfileStore(string root, Func<long, string> defaultName)
+    public FilePlayerProfileStore(string root, Func<long, string> defaultName, IStoragePathPolicy pathPolicy)
     {
         this.root = Path.GetFullPath(root);
+        this.pathPolicy = pathPolicy;
+        this.pathPolicy.EnsureProfilePath(this.root);
         catalogPath = Path.Combine(this.root, "profiles.json");
         Directory.CreateDirectory(this.root);
+        pathPolicy.EnsureProfilePath(catalogPath);
         if (!File.Exists(catalogPath))
         {
             string profileRoot = Path.Combine(this.root, "profiles");
+            pathPolicy.EnsureProfilePath(profileRoot);
             if (Directory.Exists(profileRoot) && Directory.EnumerateDirectories(profileRoot)
                 .Any(p => Path.GetFileName(p) is not (FirstId or FirstId + ".migration")))
                 throw new InvalidDataException("Profile catalog is missing; existing profile directories were preserved.");
-            var first = new PlayerProfile(FirstId, 1, ValidateName(defaultName(1)));
+            var first = new PlayerProfile(FirstId, 1, PlayerProfileRules.ValidateName(defaultName(1)));
             string destination = DirectoryFor(first);
+            pathPolicy.EnsureProfilePath(destination);
             if (!Directory.Exists(destination))
             {
                 string staging = destination + ".migration";
+                pathPolicy.EnsureProfilePath(staging);
                 Directory.CreateDirectory(staging);
                 foreach (string kind in new[] { "config", "saves" })
                 {
                     string source = Path.Combine(this.root, kind);
-                    if (Directory.Exists(source)) CopyTree(source, Path.Combine(staging, kind));
+                    if (Directory.Exists(source))
+                    {
+                        pathPolicy.EnsureProfilePath(source);
+                        CopyTree(source, Path.Combine(staging, kind), pathPolicy);
+                    }
                 }
                 // Commit the complete copy before the catalog; old folders remain a recovery copy.
+                pathPolicy.EnsureProfilePath(destination);
                 Directory.Move(staging, destination);
             }
             Save([first], first.Id);
@@ -60,9 +68,11 @@ internal sealed class PlayerProfileStore
 
     public PlayerProfile Create(string name)
     {
-        var profile = new PlayerProfile(Guid.NewGuid().ToString("N"), NextNumber, ValidateName(name));
+        var profile = new PlayerProfile(Guid.NewGuid().ToString("N"), NextNumber, PlayerProfileRules.ValidateName(name));
         var updated = profiles.Append(profile).ToArray();
-        Directory.CreateDirectory(DirectoryFor(profile));
+        string profileDirectory = DirectoryFor(profile);
+        pathPolicy.EnsureProfilePath(profileDirectory);
+        Directory.CreateDirectory(profileDirectory);
         Save(updated, ActiveId);
         profiles = updated;
         return profile;
@@ -71,7 +81,7 @@ internal sealed class PlayerProfileStore
     public void Rename(string id, string name)
     {
         _ = profiles.Single(p => p.Id == id);
-        var updated = profiles.Select(p => p.Id == id ? p with { Name = ValidateName(name) } : p).ToArray();
+        var updated = profiles.Select(p => p.Id == id ? p with { Name = PlayerProfileRules.ValidateName(name) } : p).ToArray();
         Save(updated, ActiveId);
         profiles = updated;
     }
@@ -83,22 +93,9 @@ internal sealed class PlayerProfileStore
         ActiveId = id;
     }
 
-    internal static string ValidateName(string value)
-    {
-        string name = value.Trim().Normalize(NormalizationForm.FormC);
-        if (name.Length == 0 || new StringInfo(name).LengthInTextElements > MaximumNameLength
-            || name.EnumerateRunes().Any(r => Rune.IsControl(r) || Rune.GetUnicodeCategory(r) == UnicodeCategory.Format))
-            throw new ArgumentException("Invalid player profile name.");
-        return name;
-    }
-
-    private static void ValidateId(string id)
-    {
-        if (!Guid.TryParseExact(id, "N", out _)) throw new InvalidDataException("Invalid player profile ID.");
-    }
-
     private void Read()
     {
+        pathPolicy.EnsureProfilePath(catalogPath);
         using var file = File.OpenRead(catalogPath);
         using var json = JsonDocument.Parse(file);
         var document = json.RootElement;
@@ -108,9 +105,9 @@ internal sealed class PlayerProfileStore
         foreach (var entry in document.GetProperty("profiles").EnumerateArray())
         {
             string id = entry.GetProperty("id").GetString()!;
-            ValidateId(id);
+            PlayerProfileRules.ValidateId(id);
             long number = entry.GetProperty("number").GetInt64();
-            loaded.Add(new(id, number, ValidateName(entry.GetProperty("name").GetString()!)));
+            loaded.Add(new(id, number, PlayerProfileRules.ValidateName(entry.GetProperty("name").GetString()!)));
         }
         string active = document.GetProperty("active").GetString()!;
         if (loaded.Count == 0 || loaded.Any(p => p.Number <= 0)
@@ -123,7 +120,9 @@ internal sealed class PlayerProfileStore
 
     private void Save(IReadOnlyList<PlayerProfile> entries, string active)
     {
+        pathPolicy.EnsureProfilePath(catalogPath);
         string temporary = catalogPath + ".tmp";
+        pathPolicy.EnsureProfilePath(temporary);
         using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             using (var writer = new Utf8JsonWriter(file, new()
@@ -152,8 +151,10 @@ internal sealed class PlayerProfileStore
         File.Move(temporary, catalogPath, true);
     }
 
-    private static void CopyTree(string source, string destination)
+    private static void CopyTree(string source, string destination, IStoragePathPolicy pathPolicy)
     {
+        pathPolicy.EnsureProfilePath(source);
+        pathPolicy.EnsureProfilePath(destination);
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Profile migration cannot follow directory links.");
         Directory.CreateDirectory(destination);
@@ -161,9 +162,12 @@ internal sealed class PlayerProfileStore
         {
             if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Profile migration cannot follow file links.");
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+            string targetFile = Path.Combine(destination, Path.GetFileName(file));
+            pathPolicy.EnsureProfilePath(file);
+            pathPolicy.EnsureProfilePath(targetFile);
+            File.Copy(file, targetFile, true);
         }
         foreach (string directory in Directory.EnumerateDirectories(source))
-            CopyTree(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            CopyTree(directory, Path.Combine(destination, Path.GetFileName(directory)), pathPolicy);
     }
 }

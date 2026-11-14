@@ -47,6 +47,7 @@ Push-Location $PSScriptRoot
 try {
     $hostDirectory = Join-Path $projectRoot 'Src\Hosts\Ios'
     $platformAssembly = Join-Path $projectRoot 'Src\Platforms\Ios\bin\Release\net10.0\Atria.Platforms.Ios.dll'
+    $infrastructureAssembly = Join-Path $projectRoot 'Src\Infrastructure\bin\Release\net10.0\Atria.Infrastructure.dll'
     & dotnet build (Join-Path $hostDirectory 'Atria.Ios.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -nr:false -v:minimal
     if ($LASTEXITCODE -ne 0) { throw 'Managed compilation failed.' }
     $compiler = Join-Path $packages "runtime.win-x64.microsoft.dotnet.ilcompiler\$version\tools\ilc.exe"
@@ -57,6 +58,7 @@ try {
         $assembly
         ('-r:' + $coreAssembly)
         ('-r:' + $platformAssembly)
+        ('-r:' + $infrastructureAssembly)
         "-o:$objectPath"
         '--targetos:ios'
         '--targetarch:arm64'

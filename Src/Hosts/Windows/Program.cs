@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Atria.Core;
 using Atria.Core.Contracts.Host;
 using Atria.Core.Contracts.Presentation;
+using Atria.Infrastructure.Persistence;
 using Atria.Core.Contracts.Window;
 using Atria.Core.Game;
 using Atria.Core.Presentation;
@@ -212,10 +213,11 @@ internal static class Program
         using var presenter = new D3D11Presenter(window.Handle, 2560, 1440);
         using var audio = new AudioDevice();
         using var transport = new FileMusicTransport(audio, musicRoot, muted ? 0 : 1);
+        string sessionOutput = outputDirectory ?? Path.Combine(AppContext.BaseDirectory, "userdata");
         var services = new GameHostServices(Path.Combine(AppContext.BaseDirectory, "assets"), new XInputDevice(),
             (path, skip, volume, duration) => MoviePlayer.Play(path, window, presenter, audio, skip, volume, duration),
-            new DirectWriteRasterizer());
-        return Atria.Core.Runtime.GameSession.RunHosted(root, outputDirectory ?? Path.Combine(AppContext.BaseDirectory, "userdata"),
+            new DirectWriteRasterizer(), new FileGamePersistenceServices(sessionOutput, root));
+        return Atria.Core.Runtime.GameSession.RunHosted(root, sessionOutput,
             window, presenter, audio, transport, services, maximumSeconds, muted, controlsFile);
     }
 

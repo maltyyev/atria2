@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Atria.Core.Contracts.Host;
@@ -19,7 +18,7 @@ using Atria.Core.Runtime;
 using Tests.Core.Combat;
 using Tests.Core.Script;
 
-namespace Tests.Core.Persistence;
+namespace Tests.Infrastructure.Persistence;
 
 internal static class SessionMigrationTests
 {
@@ -52,8 +51,7 @@ internal static class SessionMigrationTests
         Check(town is not null && world is not null, "town and world migration fixtures required");
         VerifyEarlySnapshot(loader, town!);
         VerifyContinuations(town!, world!);
-        VerifyRecoveryCopies(root, town!);
-        return $"Session migration: {count} existing native saves prepared as v1/v2 without writes; six legacy continuation values, invalid route rejection and byte-identical overwrite/rotation backups passed.";
+        return $"Session migration: {count} existing native saves prepared as v1/v2 without writes; six legacy continuation values and invalid route rejection passed.";
     }
 
     private static void VerifyEarlySnapshot(SessionSnapshotLoader loader, NativeSaveImage town)
@@ -120,26 +118,6 @@ internal static class SessionMigrationTests
             Check(SessionRuntimeCodec.Decode(encoded).Script!.Continuation == continuation, "semantic continuation roundtrip");
             Reject(() => SessionRuntimeCodec.Encode(restored with { Script = restored.Script with { Continuation = (ScenarioContinuation)999 } }));
         }
-    }
-
-    private static void VerifyRecoveryCopies(string root, NativeSaveImage old)
-    {
-        string directory = Path.GetFullPath(Path.Combine(root, "..", "audit", "migration-backups", Guid.NewGuid().ToString("N")));
-        Directory.CreateDirectory(directory);
-        var store = new NativeSaveStore(directory, root);
-        byte[] bytes = old.Encode();
-        File.WriteAllBytes(store.GetSlotPath(0), bytes);
-        File.WriteAllBytes(store.GetSlotPath(-1), bytes);
-        File.WriteAllBytes(store.GetSlotPath(-2), bytes);
-        var updated = NativeSaveImage.Capture(old.State, old.State.Mode, old.Areas, old.Shops, old.Metadata,
-            SessionRuntimeCodec.Encode(SessionRuntimeCodec.Decode(old.Context)), old.LegacyTemplate);
-        store.WriteNative(0, updated);
-        store.WriteNative(0, updated);
-        store.PruneAutomatic(1);
-        var backups = Directory.GetFiles(Path.Combine(directory, "migration-backups"), "*.sav");
-        Check(backups.Length == 2 && backups.All(path => SHA256.HashData(File.ReadAllBytes(path)).AsSpan().SequenceEqual(SHA256.HashData(bytes))),
-            "manual overwrite and autosave pruning preserve old bytes once");
-        Check(store.ReadSlot(0)!.Native!.Context.Version == 2, "new version committed after backup");
     }
 
     private static void Reject(Action action)

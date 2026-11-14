@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Src/Core/Atria.Core.csproj" />
+  <Project Path="Src/Infrastructure/Atria.Infrastructure.csproj" />
   <Project Path="Src/Platforms/Windows/Atria.Platforms.Windows.csproj" />
   <Project Path="Src/Hosts/Windows/Atria.Windows.csproj" />
   <Project Path="Tests/Core/Atria.Core.Tests.csproj" />

@@ -7,6 +7,8 @@ using Atria.Core.Presentation.Profiles;
 using Atria.Core.Resources;
 using Atria.Core.Runtime;
 using Atria.Core.Runtime.Input;
+using Tests.Core.Input;
+using Tests.Core.Persistence;
 
 namespace Tests.Core;
 
@@ -15,6 +17,7 @@ public static class CoreProbeChecks
     public static void Run()
     {
         InputEdges();
+        Console.WriteLine(GamepadRearmTests.Run());
         MenuRowActions();
         MobileProfileNameAndStaleAction();
         SaveCodec();
@@ -98,14 +101,7 @@ public static class CoreProbeChecks
 
     private static void MobileProfileNameAndStaleAction()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "atria-mobile-profile-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var profiles = new PlayerProfileStore(directory, number => "Profile" + number);
-            int initialCount = profiles.Profiles.Count;
-            string initialName = profiles.Active.Name;
-
-            var editor = new ProfileNameEditor(initialName);
+        var editor = new ProfileNameEditor("Profile1");
             editor.ReplaceText("");
             editor.Accept();
             Check(!editor.Closed && editor.Text == "" && editor.Error.Length > 0,
@@ -115,15 +111,15 @@ public static class CoreProbeChecks
             Check(!editor.Closed && editor.Text == "   ",
                 "a whitespace-only native profile submit remains visible for correction");
 
-            string fortyGraphemes = string.Concat(Enumerable.Repeat("я\u0301", PlayerProfileStore.MaximumNameLength));
+            string fortyGraphemes = string.Concat(Enumerable.Repeat("я\u0301", PlayerProfileRules.MaximumNameLength));
             editor.ReplaceText(fortyGraphemes);
             editor.Accept();
             Check(editor.Closed && editor.Result is not null
-                && new System.Globalization.StringInfo(editor.Result).LengthInTextElements == PlayerProfileStore.MaximumNameLength,
+                && new System.Globalization.StringInfo(editor.Result).LengthInTextElements == PlayerProfileRules.MaximumNameLength,
                 "a Unicode name at the forty-grapheme limit is accepted");
 
             editor = new ProfileNameEditor("Old name");
-            string tooLong = string.Concat(Enumerable.Repeat("я\u0301", PlayerProfileStore.MaximumNameLength + 1));
+            string tooLong = string.Concat(Enumerable.Repeat("я\u0301", PlayerProfileRules.MaximumNameLength + 1));
             editor.ReplaceText(tooLong);
             editor.Accept();
             Check(!editor.Closed && editor.Text == tooLong && editor.Error.Length > 0,
@@ -144,9 +140,8 @@ public static class CoreProbeChecks
                 editor.Update(input, "");
             }
 
-            Check(editor.Closed && editor.Result is null && profiles.Profiles.Count == initialCount
-                && profiles.Active.Name == initialName,
-                "canceling profile name entry closes without writing profile data");
+            Check(editor.Closed && editor.Result is null,
+                "canceling profile name entry closes without producing a profile name");
 
             var controller = new SaveLoadMenuController();
             var emitted = new List<SaveLoadMenuCommand>();
@@ -167,12 +162,6 @@ public static class CoreProbeChecks
             Check(controller.Confirmation && !controller.PendingOperation
                 && emitted.All(command => command.Kind != SaveLoadMenuEffect.SaveSlot),
                 "a stale second Activate cannot confirm or write the selected save");
-        }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-        }
-
         static void Check(bool value, string message)
         {
             if (!value) throw new InvalidOperationException("Mobile menu: " + message);

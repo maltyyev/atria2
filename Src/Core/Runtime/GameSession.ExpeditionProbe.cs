@@ -32,8 +32,7 @@ public sealed partial class GameSession
         var previousLanguage = GameText.Current;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(session.PersistenceStore.GetSlotPath(0))!);
-            File.Copy(fixture, session.PersistenceStore.GetSlotPath(0));
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             session.LoadSessionSlot(0);
             using var definitions = GameData.Open("AuthoredDungeons");
             foreach (var definition in definitions.RootElement.EnumerateObject())

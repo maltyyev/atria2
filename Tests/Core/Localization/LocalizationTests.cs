@@ -221,19 +221,6 @@ public static class LocalizationTests
             var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(resources, "BATTLE.CFG")));
             var profile = ControlProfile.Defaults(bindings);
             var audio = new NativeSettingsState();
-            var preferences = new UserPreferencesStore(Path.Combine(temporary, "player", "config"), resources);
-            preferences.Write(new(profile, audio, bindings, "en-GB"));
-            Check(preferences.Read(bindings).Language == "en-GB", "preferences keep a discovered future locale");
-            byte[] previousPreferences = File.ReadAllBytes(preferences.FilePath);
-            bool rejectedLocale = false;
-            try { preferences.Write(new(profile, audio, bindings, "../outside")); }
-            catch (InvalidDataException) { rejectedLocale = true; }
-            Check(rejectedLocale && File.ReadAllBytes(preferences.FilePath).SequenceEqual(previousPreferences),
-                "unsafe preference locale is rejected before replacing the document");
-            File.WriteAllText(preferences.FilePath, File.ReadAllText(preferences.FilePath).Replace("en-GB", "../outside"));
-            var fallback = preferences.Read(bindings);
-            Check(fallback.Language == LocalizationCatalog.BaseLanguage && fallback.Audio.Music == audio.Music,
-                "removed locale falls back without discarding audio preferences");
 
             using (var archive = BinderArchive.Open(Path.Combine(resources, "AT2SPR.000")))
             using (var input = new InputRouter(ControlProfile.Defaults(bindings), bindings, new DisconnectedGamepads()))

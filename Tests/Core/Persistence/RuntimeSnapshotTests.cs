@@ -30,9 +30,9 @@ using Tests.Core.Script;
 
 namespace Tests.Core.Persistence;
 
-internal static class RuntimeSnapshotTests
+public static class RuntimeSnapshotTests
 {
-    public static void Run(string root)
+    public static void Run(string root, Action<string, SessionRuntimeSnapshot, DungeonControllerSnapshot>? verifyStorageLocalization = null)
     {
         void Check(bool condition, string message)
         {
@@ -259,7 +259,7 @@ internal static class RuntimeSnapshotTests
         }
 
         VerifyLibrarySnapshot(root, snapshot);
-        Tests.Core.Localization.SaveLocalizationTests.Verify(root, snapshot, new DungeonController(new GameState(), new DungeonMap(map), animation, new LegacyRandom(1), initializeState: false).CaptureRuntime());
+        verifyStorageLocalization?.Invoke(root, snapshot, dungeon.CaptureRuntime());
     }
 
     private static void VerifyLibrarySnapshot(string root, SessionRuntimeSnapshot template)

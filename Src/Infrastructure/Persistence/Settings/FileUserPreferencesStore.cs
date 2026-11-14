@@ -1,22 +1,25 @@
 using System.Text.Json;
 using Atria.Core.Game.Progression;
 using Atria.Core.Persistence.Controls;
+using Atria.Core.Contracts.Persistence;
+using Atria.Core.Persistence.Settings;
 using Atria.Core.Presentation.Controls;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Localization;
 using Atria.Core.Runtime.Input;
 
-namespace Atria.Core.Persistence.Settings;
+namespace Atria.Infrastructure.Persistence.Settings;
 
-internal sealed record UserPreferences(ControlProfile Controls, NativeSettingsState Audio, ControlBindings LegacyBindings, string Language = LocalizationCatalog.BaseLanguage);
 /// <summary>One atomic document for audio and input; older files are read only for migration.</summary>
-internal sealed class UserPreferencesStore(string directory, string originalRoot)
+internal sealed class FileUserPreferencesStore(string directory, string originalRoot, IStoragePathPolicy pathPolicy) : IUserPreferencesStore
 {
     public string FilePath => Path.Combine(directory, "preferences.json");
 
     public UserPreferences Read(ControlBindings originalBindings)
     {
-        if (File.Exists(FilePath))
+        pathPolicy.EnsureSettingsFile(FilePath);
+        bool hasPreferences = File.Exists(FilePath);
+        if (hasPreferences)
         {
             try
             {
@@ -46,7 +49,7 @@ internal sealed class UserPreferencesStore(string directory, string originalRoot
             }
         }
 
-        var legacy = new LocalSettingsStore(directory, originalRoot).Read();
+        var legacy = new LocalSettingsStore(directory, originalRoot, pathPolicy).Read();
         var bindings = legacy?.Bindings ?? originalBindings;
         var defaults = ControlProfile.Defaults(originalBindings);
         for (int player = 0; player < defaults.Players.Length; player++)
@@ -66,8 +69,8 @@ internal sealed class UserPreferencesStore(string directory, string originalRoot
             defaults.Players[player].Classic = true;
         }
 
-        var profile = ControlProfileStore.Read(Path.Combine(directory, "controls.json"), defaults);
-        return new(profile, legacy?.Settings ?? new NativeSettingsState(), bindings);
+        var profile = ControlProfileFileStore.Read(Path.Combine(directory, "controls.json"), defaults, pathPolicy);
+        return new(profile, legacy?.Settings ?? new NativeSettingsState(), bindings, LocalizationCatalog.BaseLanguage);
     }
 
     public void Write(UserPreferences preferences)
@@ -75,9 +78,10 @@ internal sealed class UserPreferencesStore(string directory, string originalRoot
         if (!GameText.Current.SupportsLanguage(preferences.Language))
             throw new InvalidDataException("Unsupported interface language.");
         // Preserve the original-resource and redirected-directory protections used by legacy settings.
-        new LocalSettingsStore(directory, originalRoot).CheckDirectory();
+        new LocalSettingsStore(directory, originalRoot, pathPolicy).CheckDirectory();
         Directory.CreateDirectory(directory);
-        new LocalSettingsStore(directory, originalRoot).CheckDirectory();
+        new LocalSettingsStore(directory, originalRoot, pathPolicy).CheckDirectory();
+        pathPolicy.EnsureSettingsFile(FilePath);
         if (File.Exists(FilePath) && (File.GetAttributes(FilePath) & FileAttributes.ReparsePoint) != 0)
         {
             throw new IOException("Preferences file is redirected.");

@@ -79,44 +79,6 @@ public static class SettingsTests
             Check(pixels.Any(x => x != 0), "actual OPTION raster executes");
         }
 
-        string output = Path.Combine(Path.GetTempPath(), "atria-settings-test-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var store = new LocalSettingsStore(output, root);
-            Check(store.Read() is null, "absent local config");
-            store.Write(state, remapped);
-            Check(store.Read()!.Value.Bindings[1, 7] == 0x9d, "actual atomic config persistence");
-            state.Set(1, 2, 1);
-            store.Write(state, controls);
-            Check(store.Read()!.Value.Settings.Music == 1 && Directory.GetFiles(output).Length == 1, "same-directory replacement has no retained temporary files");
-            File.WriteAllBytes(store.ConfigPath, new byte[29]);
-            Check(store.Read() is null, "oversize config falls back without blocking startup");
-            rejected = false;
-            try
-            {
-                new LocalSettingsStore(root, root).Read();
-            }
-            catch (IOException)
-            {
-                rejected = true;
-            }
-
-            Check(rejected, "original resource write directory forbidden");
-        }
-        finally
-        {
-            // Only explicit files in the fresh fixture directory; no recursive cleanup.
-            if (Directory.Exists(output))
-            {
-                foreach (string file in Directory.GetFiles(output))
-                {
-                    File.Delete(file);
-                }
-
-                Directory.Delete(output);
-            }
-        }
-
         return "Settings: lazy input priority, live cancel, staged commit, flash timing, bounded snapshot";
     }
 

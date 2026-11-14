@@ -128,8 +128,8 @@ public sealed partial class GameSession : IScriptEffects
         displayMessages = GameText.Messages(messages);
         var originalBindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
         defaultBindings = originalBindings;
-        playerProfiles = new(sessionOutputDirectory, DefaultProfileName);
-        var configuredBindings = InitializeSettings(Path.Combine(ActiveProfileDirectory, "config"), originalBindings);
+        playerProfiles = hostServices.Persistence.OpenPlayerProfiles(DefaultProfileName);
+        var configuredBindings = InitializeSettings(originalBindings);
         bindings = controlsFile is null ? configuredBindings.Clone() : ControlBindings.Parse(File.ReadAllBytes(controlsFile));
         etc = SpriteFile.Decode(Read("AT2SPR.000", "ETC"u8));
         effectSprites = SpriteFile.Decode(Read("AT2SPR.000", "CON_EFF"u8));

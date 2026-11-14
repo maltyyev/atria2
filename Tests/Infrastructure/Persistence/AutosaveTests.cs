@@ -16,9 +16,10 @@ using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 using Atria.Core.Resources.World;
 using Atria.Core.Runtime.Input;
+using Atria.Infrastructure.Persistence;
 using Tests.Core.Script;
 
-namespace Tests.Core.Persistence;
+namespace Tests.Infrastructure.Persistence;
 
 internal static class AutosaveTests
 {
@@ -67,7 +68,7 @@ internal static class AutosaveTests
         var areas = new WorldAreaStore();
         NativeSaveImage Image() => NativeSaveImage.Capture(state, 300, areas, shops, metadata, new("fixture", 1, [1]));
         string directory = Path.Combine(Path.GetFullPath(Path.Combine(root, "..")), "audit", "implementation", "autosave-tests", Guid.NewGuid().ToString("N"));
-        var store = new NativeSaveStore(directory, root);
+        var store = new NativeSaveStore(directory, root, new DesktopStoragePathPolicy());
         Check(store.InspectLibrary(false).Length == 0 && store.InspectLibrary(true).Single().IsNew, "empty save/load libraries");
         for (int i = 0; i < 12; i++)
         {

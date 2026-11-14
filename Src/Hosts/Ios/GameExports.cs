@@ -6,6 +6,7 @@ using Atria.Core.Resources.Localization;
 using Atria.Core.Contracts.Input;
 using Atria.Core;
 using Atria.Platforms.Ios;
+using Atria.Infrastructure.Persistence;
 
 namespace Atria.Hosts.Ios;
 
@@ -52,7 +53,8 @@ public static unsafe class GameExports
             using var music = new AppleMusic(Path.Combine(resources, "music"));
             movies = new AppleMovies(window, Path.Combine(resources, "movies"));
             GameSession.RunHosted(Path.Combine(resources, "game"), output, window, presenter, audio, music,
-                new GameHostServices(resources, window, movies.Play, new AppleText()));
+                new GameHostServices(resources, window, movies.Play, new AppleText(),
+                    new FileGamePersistenceServices(output, Path.Combine(resources, "game"))));
         }
         catch (Exception ex)
         {

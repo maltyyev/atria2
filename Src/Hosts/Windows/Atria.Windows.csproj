@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Core/Atria.Core.csproj" />
+    <ProjectReference Include="../../Infrastructure/Atria.Infrastructure.csproj" />
     <ProjectReference Include="../../Platforms/Windows/Atria.Platforms.Windows.csproj" />
   </ItemGroup>
   <Import Project="../../../Assets/PackageResources.props" />

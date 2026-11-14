@@ -148,6 +148,8 @@ public static class ControlRedesignTests
         var legacy = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
         var profile = ControlProfile.Defaults(legacy);
         var pad = new Pads();
+        // Establish a neutral connected sample before checking normal button and axis routing.
+        pad.Samples[0] = new(true, 0, 0, 0, 0, 0, 0, 0);
         using var input = new InputRouter(profile, legacy, pad);
         bool[] keys = new bool[256], pressed = new bool[256];
         bool[] mouse = new bool[3];
@@ -245,8 +247,10 @@ public static class ControlRedesignTests
         pad.Samples[0] = default;
         Poll();
         Check(input.FocusPauseRequested && !input.Held(0, GameAction.Attack), "unplug releases and requests pause");
-        pad.Samples[1] = new(true, 0x1000, 0, 0, 0, 0, 0, 0);
         time += 2000;
+        pad.Samples[1] = new(true, 0, 0, 0, 0, 0, 0, 0);
+        Poll();
+        pad.Samples[1] = new(true, 0x1000, 0, 0, 0, 0, 0, 0);
         Poll();
         Check(input.Press(1, GameAction.Jump) && !input.Press(0, GameAction.Jump), "second gamepad ownership");
         pad.Samples[1] = pad.Samples[1] with
@@ -635,14 +639,17 @@ public static class ControlRedesignTests
     private static void VerifyInputSourceChanges(ControlBindings legacy)
     {
         var initiallyActivePads = new Pads();
-        initiallyActivePads.Samples[0] = new(true, (ushort)GamepadButtons.X, 0, 0, 0, 0, 0, 0);
+        initiallyActivePads.Samples[0] = new(true, 0, 0, 0, 0, 0, 0, 0);
         using (var initiallyActive = new InputRouter(ControlProfile.Defaults(legacy), legacy, initiallyActivePads))
         {
             int initialChanges = 0;
             initiallyActive.InputSourceChanged += _ => initialChanges++;
-            initiallyActive.Poll(new Window());
+            var activeWindow = new Window();
+            initiallyActive.Poll(activeWindow);
+            initiallyActivePads.Samples[0] = new(true, (ushort)GamepadButtons.X, 0, 0, 0, 0, 0, 0);
+            initiallyActive.Poll(activeWindow);
             Check(initiallyActive.CurrentInputSource is { Kind: InputSourceKind.Gamepad, Identity: 0 } && initialChanges == 1,
-                "a meaningful button on the first connected sample selects its controller");
+                "a meaningful button after neutral rearm selects its controller");
         }
 
         var pads = new Pads();
@@ -743,7 +750,12 @@ public static class ControlRedesignTests
         Check(reconnectInput.CurrentInputSource.Kind == InputSourceKind.Keyboard, "a held button on reconnection does not steal the active source");
         reconnectPads.Samples[0] = reconnectPads.Samples[0] with { Buttons = (ushort)(GamepadButtons.X | GamepadButtons.A) };
         PollReconnect(1601);
-        Check(reconnectInput.CurrentInputSource.Kind == InputSourceKind.Gamepad, "a new button press after reconnection selects the controller");
+        Check(reconnectInput.CurrentInputSource.Kind == InputSourceKind.Keyboard, "additional held buttons stay suppressed until the pad is neutral");
+        reconnectPads.Samples[0] = reconnectPads.Samples[0] with { Buttons = 0 };
+        PollReconnect(1602);
+        reconnectPads.Samples[0] = reconnectPads.Samples[0] with { Buttons = (ushort)(GamepadButtons.X | GamepadButtons.A) };
+        PollReconnect(1603);
+        Check(reconnectInput.CurrentInputSource.Kind == InputSourceKind.Gamepad, "a new button press after neutral reconnection selects the controller");
 
         var touchProfile = ControlProfile.Defaults(legacy);
         touchProfile.Players[0].PadSlot = -1;

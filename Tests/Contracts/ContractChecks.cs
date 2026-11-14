@@ -19,10 +19,13 @@ public static class ContractChecks
     private static readonly string[] ProductionProjects =
     [
         "Src/Core/Atria.Core.csproj",
+        "Src/Infrastructure/Atria.Infrastructure.csproj",
         "Src/Platforms/Windows/Atria.Platforms.Windows.csproj",
         "Src/Platforms/Ios/Atria.Platforms.Ios.csproj",
+        "Src/Platforms/Xbox/Atria.Platforms.Xbox.csproj",
         "Src/Hosts/Windows/Atria.Windows.csproj",
         "Src/Hosts/Ios/Atria.Ios.csproj",
+        "Src/Hosts/Xbox/Atria.Xbox.csproj",
     ];
 
     private static readonly string[] TestProjects =
@@ -36,10 +39,13 @@ public static class ContractChecks
     private static readonly Dictionary<string, string[]> ExpectedReferences = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Src/Core/Atria.Core.csproj"] = [],
+        ["Src/Infrastructure/Atria.Infrastructure.csproj"] = ["Src/Core/Atria.Core.csproj"],
         ["Src/Platforms/Windows/Atria.Platforms.Windows.csproj"] = ["Src/Core/Atria.Core.csproj"],
         ["Src/Platforms/Ios/Atria.Platforms.Ios.csproj"] = ["Src/Core/Atria.Core.csproj"],
-        ["Src/Hosts/Windows/Atria.Windows.csproj"] = ["Src/Core/Atria.Core.csproj", "Src/Platforms/Windows/Atria.Platforms.Windows.csproj"],
-        ["Src/Hosts/Ios/Atria.Ios.csproj"] = ["Src/Core/Atria.Core.csproj", "Src/Platforms/Ios/Atria.Platforms.Ios.csproj"],
+        ["Src/Platforms/Xbox/Atria.Platforms.Xbox.csproj"] = ["Src/Core/Atria.Core.csproj"],
+        ["Src/Hosts/Windows/Atria.Windows.csproj"] = ["Src/Core/Atria.Core.csproj", "Src/Infrastructure/Atria.Infrastructure.csproj", "Src/Platforms/Windows/Atria.Platforms.Windows.csproj"],
+        ["Src/Hosts/Ios/Atria.Ios.csproj"] = ["Src/Core/Atria.Core.csproj", "Src/Infrastructure/Atria.Infrastructure.csproj", "Src/Platforms/Ios/Atria.Platforms.Ios.csproj"],
+        ["Src/Hosts/Xbox/Atria.Xbox.csproj"] = ["Src/Core/Atria.Core.csproj", "Src/Infrastructure/Atria.Infrastructure.csproj", "Src/Platforms/Xbox/Atria.Platforms.Xbox.csproj"],
         ["Tests/Core/Atria.Core.Tests.csproj"] = ["Src/Core/Atria.Core.csproj"],
         ["Tests/Contracts/Atria.Contracts.Tests.csproj"] =
         [
@@ -51,6 +57,7 @@ public static class ContractChecks
         ["Tests/Windows/Atria.Tests.csproj"] =
         [
             "Src/Core/Atria.Core.csproj",
+            "Src/Infrastructure/Atria.Infrastructure.csproj",
             "Src/Platforms/Windows/Atria.Platforms.Windows.csproj",
             "Src/Hosts/Windows/Atria.Windows.csproj",
             "Tests/Core/Atria.Core.Tests.csproj",
@@ -62,6 +69,7 @@ public static class ContractChecks
     {
         "Src/Core/AssemblyInfo.cs",
         "Src/Core/GlobalUsings.cs",
+        "Src/Infrastructure/Properties/AssemblyInfo.cs",
         "Src/Platforms/Windows/AssemblyInfo.cs",
         "Src/Platforms/Windows/GlobalUsings.cs",
         "Tests/Core/AssemblyInfo.cs",
@@ -75,8 +83,8 @@ public static class ContractChecks
     public static void Run(string repositoryRoot)
     {
         string root = Path.GetFullPath(repositoryRoot);
-        VerifySourceNamespaces(root, "Src", "Atria", ["Core", "Platforms/Windows", "Platforms/Ios", "Hosts/Windows", "Hosts/Ios"]);
-        VerifySourceNamespaces(root, "Tests", "Tests", ["Core", "Contracts", "Windows", "Ios"]);
+        VerifySourceNamespaces(root, "Src", "Atria", ["Core", "Infrastructure", "Platforms/Windows", "Platforms/Ios", "Platforms/Xbox", "Hosts/Windows", "Hosts/Ios", "Hosts/Xbox"]);
+        VerifySourceNamespaces(root, "Tests", "Tests", ["Core", "Contracts", "Infrastructure", "Windows", "Ios"]);
         VerifyProjectOwnership(root);
         VerifyBoundaryImports(root);
         VerifyResourceIdentities(root);
@@ -127,17 +135,26 @@ public static class ContractChecks
             Require(references.SequenceEqual(expected, StringComparer.OrdinalIgnoreCase),
                 $"Unexpected project ownership in {projectPath}: [{string.Join(", ", references)}].");
 
-            Require(!project.Descendants("Compile").Any(),
-                $"{projectPath} explicitly includes C# files; projects must compile their owned source tree by default.");
+            string[] compileIncludes = project.Descendants("Compile")
+                .Select(item => (string?)item.Attribute("Include") ?? "")
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            string[] expectedCompileIncludes = projectPath == "Tests/Windows/Atria.Tests.csproj"
+                ? ["../Infrastructure/**/*.cs"]
+                : [];
+            Require(compileIncludes.SequenceEqual(expectedCompileIncludes, StringComparer.OrdinalIgnoreCase),
+                $"Unexpected explicit C# source links in {projectPath}: [{string.Join(", ", compileIncludes)}].");
         }
 
         var assemblyNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Src/Core/Atria.Core.csproj"] = "Atria.Core",
+            ["Src/Infrastructure/Atria.Infrastructure.csproj"] = "Atria.Infrastructure",
             ["Src/Platforms/Windows/Atria.Platforms.Windows.csproj"] = "Atria.Platforms.Windows",
             ["Src/Platforms/Ios/Atria.Platforms.Ios.csproj"] = "Atria.Platforms.Ios",
             ["Src/Hosts/Windows/Atria.Windows.csproj"] = "Atria",
             ["Src/Hosts/Ios/Atria.Ios.csproj"] = "Atria.Ios",
+            ["Src/Hosts/Xbox/Atria.Xbox.csproj"] = "Atria.Xbox",
             ["Tests/Core/Atria.Core.Tests.csproj"] = "Atria.Core.Tests",
             ["Tests/Contracts/Atria.Contracts.Tests.csproj"] = "Atria.Contracts.Tests",
             ["Tests/Windows/Atria.Tests.csproj"] = "Atria.Tests",
@@ -157,11 +174,13 @@ public static class ContractChecks
             string source = File.ReadAllText(file);
             Require(!Regex.IsMatch(source, @"\bAtria\.(?:Platforms|Hosts)\."),
                 $"Core source references a platform or host namespace: {Relative(root, file)}");
+            Require(!Regex.IsMatch(source, @"\bAtria\.Infrastructure\."),
+                $"Core source references the filesystem infrastructure layer: {Relative(root, file)}");
             Require(!Regex.IsMatch(source, @"\b(?:DllImport|LibraryImport|NativeLibrary)\b"),
                 $"Core source contains a native import: {Relative(root, file)}");
         }
 
-        foreach (string platformTree in new[] { "Src/Platforms/Windows", "Src/Platforms/Ios" })
+        foreach (string platformTree in new[] { "Src/Platforms/Windows", "Src/Platforms/Ios", "Src/Platforms/Xbox" })
         {
             foreach (string file in SourceFiles(Path.Combine(root, platformTree.Replace('/', Path.DirectorySeparatorChar))))
             {

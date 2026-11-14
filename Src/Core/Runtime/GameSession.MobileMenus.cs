@@ -46,10 +46,9 @@ public sealed partial class GameSession
         GameText.Use(new LocalizationCatalog(Path.Combine(AppContext.BaseDirectory, "assets", "localization")));
         try
         {
-            Directory.CreateDirectory(Path.Combine(output, "saves"));
-            File.Copy(fixture, Path.Combine(output, "saves", "atria000.sav"));
             using var probeHost = createHost(resourceRoot, musicRoot, output, 60, true);
             GameSession session = probeHost.Session;
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             IMobileUiChannel channel = probeHost.Window as IMobileUiChannel
                 ?? throw new InvalidOperationException("Mobile menu probe requires a host with IMobileUiChannel.");
             try
@@ -194,8 +193,7 @@ public sealed partial class GameSession
                 string firstSlotName = firstSlot.Location?.Text ?? GameText.Decode(firstSlot.Metadata.PrimaryName.Span);
                 Check(firstSlotName.Length > 0 && slot.Label == firstSlotName.Trim().ToUpperInvariant(),
                     "native Load labels preserve the legacy uppercase save-location format");
-                string savePath = session.PersistenceStore.GetSlotPath(0);
-                byte[] saveBefore = File.ReadAllBytes(savePath);
+                byte[] saveBefore = ReadEncodedSave(session.PersistenceStore, 0);
                 ulong oldContext = snapshot.ContextId;
                 channel.SubmitUiCommand(new(oldContext, MobileUiAction.Activate, slot.Id));
                 channel.SubmitUiCommand(new(oldContext, MobileUiAction.Activate, slot.Id));
@@ -223,7 +221,7 @@ public sealed partial class GameSession
                 session.PollMobileUi();
                 snapshot = CopyMobileSnapshot(channel);
                 Check(snapshot.Menu?.Modal is null && session.state.Mode == GameMode.Load
-                    && !session.persistenceMenu.PendingOperation && File.ReadAllBytes(savePath).AsSpan().SequenceEqual(saveBefore),
+                    && !session.persistenceMenu.PendingOperation && ReadEncodedSave(session.PersistenceStore, 0).AsSpan().SequenceEqual(saveBefore),
                     "current ConfirmNo dismisses the modal without loading or changing save data");
                 idleRevision = snapshot.Revision;
                 session.PollMobileUi();

@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using Atria.Core.Game.Interiors;
+using Atria.Core.Game.Dungeon;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
 using Atria.Core.Game.World;
+using Atria.Core.Contracts.Host;
 using Atria.Core.Persistence;
 using Atria.Core.Presentation.Exploration;
 using Atria.Core.Presentation.Interiors;
@@ -21,7 +23,7 @@ namespace Tests.Core.Persistence;
 
 public static class PersistenceRuntimeTests
 {
-    public static string RunMenuRaster(string root)
+    public static string RunMenuRaster(string root, string? errorCaptureDirectory = null)
     {
         var messages = LegacyTextTables.ParseMessages(File.ReadAllBytes(Path.Combine(root, "TEXTmsg.dat")));
         var empty = LegacySlotMetadata.Empty(messages[361].Span);
@@ -32,13 +34,15 @@ public static class PersistenceRuntimeTests
             {
                 throw new InvalidOperationException(message);
             }
-        });
-        return "Save/load raster regression passed: empty rows visible, selected palette, occupied row and modal rendering.";
+        }, errorCaptureDirectory);
+        return errorCaptureDirectory is null
+            ? "Save/load raster regression passed: empty rows visible, selected palette, occupied row and modal rendering."
+            : $"Save/load raster regression passed; RU/BE error fixtures written to {Path.GetFullPath(errorCaptureDirectory)}.";
     }
 
-    public static string Run(string resourceRoot)
+    public static string Run(string resourceRoot, Action<string, SessionRuntimeSnapshot, DungeonControllerSnapshot>? verifyStorageLocalization = null)
     {
-        RuntimeSnapshotTests.Run(resourceRoot);
+        RuntimeSnapshotTests.Run(resourceRoot, verifyStorageLocalization);
         void Check(bool ok, string message)
         {
             if (!ok)
@@ -223,8 +227,7 @@ public static class PersistenceRuntimeTests
         Check(decoded.State.Money == -100, "snapshot owns detached state");
         MenuChecks(messages, metadata, empty, Check);
         RasterChecks(resourceRoot, messages, metadata, empty, Check);
-        StoreChecks(resourceRoot, image, legacy, empty, Check);
-        return "Persistence runtime checks passed (legacy7560-byte shop boundary, metadata, full native state/30shops/context, checksum/version, save/load input/countdown/raster and safe atomic store). Authentic legacy interoperability remains unverified.";
+        return "Persistence runtime checks passed (legacy7560-byte shop boundary, metadata, full native state/30shops/context, checksum/version, save/load input/countdown/raster). Authentic legacy interoperability remains unverified.";
     }
 
     private static void Put(byte[] bytes, int at, int value) => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(at, 4), value);
@@ -284,7 +287,7 @@ public static class PersistenceRuntimeTests
         menu.AcknowledgeFailure();
     }
 
-    private static void RasterChecks(string root, IReadOnlyList<ReadOnlyMemory<byte>> messages, LegacySlotMetadata filled, LegacySlotMetadata empty, Action<bool, string> check)
+    private static void RasterChecks(string root, IReadOnlyList<ReadOnlyMemory<byte>> messages, LegacySlotMetadata filled, LegacySlotMetadata empty, Action<bool, string> check, string? errorCaptureDirectory = null)
     {
         using var archive = BinderArchive.Open(Path.Combine(root, "AT2SPR.000"));
         var renderer = new SaveLoadMenuRenderer(
@@ -359,128 +362,78 @@ public static class PersistenceRuntimeTests
 
             check(blankSlots.All(s => s.Metadata.Present == 0 && s.Metadata.PrimaryName.IsEmpty), "presentation fix leaves empty metadata unchanged");
         }
-    }
 
-    private static void StoreChecks(string resourceRoot, NativeSaveImage image, LegacySaveImage legacy, LegacySlotMetadata empty, Action<bool, string> check)
-    {
-        string fixtureParent = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(resourceRoot))!, "audit", "implementation", "save-runtime-tests");
-        string fixture = Path.Combine(fixtureParent, Guid.NewGuid().ToString("N")), alias = Path.Combine(fixture, "alias");
-        Directory.CreateDirectory(fixture);
-        try
+        if (errorCaptureDirectory is not null)
         {
-            bool blocked = false;
+            string localizationRoot = Path.Combine(Directory.GetParent(Path.GetFullPath(root))!.FullName, "Localization");
+            LocalizationCatalog previous = GameText.Current;
+            Directory.CreateDirectory(errorCaptureDirectory);
             try
             {
-                _ = new NativeSaveStore(resourceRoot, resourceRoot);
+                const string deniedPath = @"S:\Program Files\WindowsApps\Atria.XboxProbe_0.18.0.7_x64__6xeap3h9fsef2";
+                foreach (string language in new[] { LocalizationCatalog.BaseLanguage, LocalizationCatalog.BelarusianLanguage })
+                {
+                    GameText.Use(new LocalizationCatalog(localizationRoot, language));
+                    string error = GameText.Get("ui.persistence.failed").Replace("{message}", $"Access to path {deniedPath} is denied", StringComparison.Ordinal);
+                    var failurePlan = renderer.BuildPlan(frame with { Kind = SaveLoadMenuKind.Load }, slots, error);
+                    var label = failurePlan.Where(op => op.Primitive == SaveMenuPrimitive.Text && op.Text == error).ToArray();
+                    var backLabel = failurePlan.Single(op => op.Text == GameText.Get("ui.controls.back"));
+                    var modalFrame = failurePlan.Single(op => op.Primitive == SaveMenuPrimitive.Panel && op.X == 48 && op.Y == 96);
+                    int modalWidth = (modalFrame.A + 2) * 32, modalHeight = (modalFrame.B + 2) * 32;
+                    check(label.Length == 1 && label[0].A == 480 && label[0].B == 160 && label[0].Wrap
+                        && backLabel.A == 480 && backLabel.B == 20
+                        && label.Append(backLabel).All(op => op.X >= modalFrame.X && op.Y >= modalFrame.Y
+                            && op.X + op.A <= modalFrame.X + modalWidth && op.Y + op.B <= modalFrame.Y + modalHeight
+                            && op.X + op.A <= 640 && op.Y + op.B <= 480),
+                        $"{language} persistence failure wraps within a bounded modal and keeps the localized back affordance visible");
+                    ushort[] capture = new ushort[640 * 480];
+                    Array.Fill(capture, (ushort)0x18c3);
+                    renderer.Draw(failurePlan, capture);
+                    WriteRgb565Bitmap(Path.Combine(errorCaptureDirectory, $"save-error-{language}.bmp"), capture);
+                }
             }
-            catch (InvalidOperationException)
+            finally
             {
-                blocked = true;
+                GameText.Use(previous);
             }
-
-            check(blocked, "actual original output root rejected before file creation");
-            string data = Path.Combine(fixture, "data");
-            var store = new NativeSaveStore(data, resourceRoot);
-            store.WriteNative(0, image);
-            check(store.ReadSlot(0)?.Native?.Shops[29].Quantity(0, 0) == 42, "atomic store writes full native bank");
-            byte[] before = File.ReadAllBytes(store.GetSlotPath(0));
-            using (var locked = new FileStream(store.GetSlotPath(0), FileMode.Open, FileAccess.Read, FileShare.None))
-            {
-                bool failed = false;
-                try
-                {
-                    store.WriteNative(0, image);
-                }
-                catch (IOException)
-                {
-                    failed = true;
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    failed = true;
-                }
-
-                check(failed, "locked target replacement reports I/O failure");
-            }
-
-            check(File.ReadAllBytes(store.GetSlotPath(0)).AsSpan().SequenceEqual(before) && Directory.GetFiles(data, "*.tmp").Length == 0, "failed atomic replacement preserves old slot and cleans temporary file");
-            store.WriteNative(0, image);
-            store.WriteLegacy(1, legacy);
-            var slots = store.InspectLibrary(false).OrderBy(slot => slot.Index).ToArray();
-            check(slots[0].Status == SaveSlotStatus.Native && slots[1].Status == SaveSlotStatus.LegacyUnverified && slots.Length == 2, "native/legacy/missing slot inspection remain distinct");
-            File.WriteAllBytes(store.GetSlotPath(2), new byte[] { 1, 2, 3 });
-            check(store.InspectLibrary(false).Single(slot => slot.Index == 2).Status == SaveSlotStatus.Invalid, "invalid save is reported without modifying live state");
-            string original = Path.Combine(fixture, "original");
-            Directory.CreateDirectory(original);
-            string sentinel = Path.Combine(original, "immutable.bin");
-            File.WriteAllBytes(sentinel, new byte[] { 1, 2, 3, 4 });
-            // A workspace-owned junction tests resolved ancestors, including a nonexistent descendant. No original resources are targeted.
-            if (OperatingSystem.IsWindows())
-            {
-                if (alias.IndexOfAny("&|<>^!%\"\r\n".ToCharArray()) >= 0 || original.IndexOfAny("&|<>^!%\"\r\n".ToCharArray()) >= 0)
-                {
-                    throw new InvalidOperationException("Junction fixture path contains shell metacharacters.");
-                }
-
-                var start = new ProcessStartInfo("cmd.exe")
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                foreach (string arg in new[]
-                {
-                    "/d",
-                    "/c",
-                    "mklink",
-                    "/J",
-                    alias,
-                    original
-                }
-                )
-                {
-                    start.ArgumentList.Add(arg);
-                }
-
-                using var process = Process.Start(start) ?? throw new InvalidOperationException("Junction fixture did not start.");
-                string stdout = process.StandardOutput.ReadToEnd(), stderr = process.StandardError.ReadToEnd();
-                if (!process.WaitForExit(5000))
-                {
-                    process.Kill(true);
-                    throw new InvalidOperationException("Junction fixture timed out.");
-                }
-
-                check(process.ExitCode == 0, "junction fixture created: " + stdout + stderr);
-                blocked = false;
-                try
-                {
-                    _ = new NativeSaveStore(Path.Combine(alias, "child"), original);
-                }
-                catch (InvalidOperationException)
-                {
-                    blocked = true;
-                }
-
-                check(blocked && !Directory.Exists(Path.Combine(original, "child"))
-&& File.ReadAllBytes(sentinel).AsSpan().SequenceEqual(new byte[] { 1, 2, 3, 4 }), "junction/ancestor alias into immutable tree rejected without mutation");
-            }
-        }
-        finally
-        {
-            if (Directory.Exists(alias))
-            {
-                Directory.Delete(alias); // Remove only the link itself before bounded recursive fixture cleanup.
-            }
-
-            string resolved = Path.GetFullPath(fixture), allowed = Path.GetFullPath(fixtureParent).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!resolved.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException("Fixture cleanup escaped its owned directory.");
-            }
-
-            Directory.Delete(resolved, true);
         }
     }
+
+    private static void WriteRgb565Bitmap(string path, ReadOnlySpan<ushort> pixels)
+    {
+        const int width = 640, height = 480, headerBytes = 54;
+        int rowBytes = width * 3, dataBytes = rowBytes * height;
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        writer.Write((ushort)0x4d42);
+        writer.Write(headerBytes + dataBytes);
+        writer.Write((ushort)0);
+        writer.Write((ushort)0);
+        writer.Write((uint)headerBytes);
+        writer.Write(40);
+        writer.Write(width);
+        writer.Write(-height);
+        writer.Write((ushort)1);
+        writer.Write((ushort)24);
+        writer.Write(0);
+        writer.Write(dataBytes);
+        writer.Write(2835);
+        writer.Write(2835);
+        writer.Write(0);
+        writer.Write(0);
+        Span<byte> row = stackalloc byte[rowBytes];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                ushort pixel = pixels[y * width + x];
+                row[x * 3] = (byte)(((pixel & 0x001f) * 255 + 15) / 31);
+                row[x * 3 + 1] = (byte)((((pixel >> 5) & 0x003f) * 255 + 31) / 63);
+                row[x * 3 + 2] = (byte)((((pixel >> 11) & 0x001f) * 255 + 15) / 31);
+            }
+
+            writer.Write(row);
+        }
+    }
+
 }

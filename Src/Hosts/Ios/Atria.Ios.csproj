@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Core/Atria.Core.csproj" />
+    <ProjectReference Include="../../Infrastructure/Atria.Infrastructure.csproj" />
     <ProjectReference Include="../../Platforms/Ios/Atria.Platforms.Ios.csproj" />
   </ItemGroup>
 </Project>

@@ -1,31 +1,17 @@
 using Atria.Core.Game.Progression;
+using Atria.Core.Persistence.Settings;
 using Atria.Core.Resources;
 
-namespace Atria.Core.Persistence.Settings;
+namespace Atria.Infrastructure.Persistence.Settings;
 
 /// <summary>Explicit modern output path, bounded read and same-directory atomic replacement.</summary>
-public sealed class LocalSettingsStore(string outputDirectory, string originalResourceDirectory)
+internal sealed class LocalSettingsStore(string outputDirectory, string originalResourceDirectory, IStoragePathPolicy pathPolicy)
 {
     private readonly string directory = Path.GetFullPath(outputDirectory);
     private readonly string originals = Path.GetFullPath(originalResourceDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
     public string ConfigPath => Path.Combine(directory, "atria.settings");
 
-    internal void CheckDirectory()
-    {
-        string target = directory.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        if (target.StartsWith(originals, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new IOException("Settings output is inside original resources.");
-        }
-
-        for (DirectoryInfo? part = new(directory); part is not null; part = part.Parent)
-        {
-            if (part.Exists && (part.Attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                throw new IOException("Settings output contains a redirected directory.");
-            }
-        }
-    }
+    internal void CheckDirectory() => pathPolicy.EnsureSettingsDirectory(directory, originals);
 
     public (NativeSettingsState Settings, ControlBindings Bindings)? Read()
     {

@@ -43,8 +43,7 @@ public sealed partial class GameSession
 
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(s.PersistenceStore.GetSlotPath(0))!);
-            File.Copy(fixture, s.PersistenceStore.GetSlotPath(0));
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             s.LoadSessionSlot(0);
             Check(s.state.Mode == GameMode.Town && s.town.TownId == (guild ? 2 : 3), "user fixture is expected town");
             int objectIndex = guild ? 3 : 4;
@@ -153,8 +152,7 @@ public sealed partial class GameSession
         {
             if (File.Exists(fixture))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(s.PersistenceStore.GetSlotPath(0))!);
-                File.Copy(fixture, s.PersistenceStore.GetSlotPath(0));
+                probeHost.SeedSave(0, File.ReadAllBytes(fixture));
                 s.LoadSessionSlot(0);
                 Check(s.state.Mode is GameMode.World or GameMode.Dungeon or GameMode.Town, "old user save activation");
                 Console.WriteLine("Existing user save loaded from isolated copy.");

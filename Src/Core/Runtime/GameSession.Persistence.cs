@@ -1,5 +1,6 @@
 using System.Text;
 using Atria.Core.Game;
+using Atria.Core.Contracts.Persistence;
 using Atria.Core.Game.Dungeon;
 using Atria.Core.Game.Exploration;
 using Atria.Core.Game.Interiors;
@@ -27,13 +28,19 @@ public sealed partial class GameSession
 {
     private readonly SaveLoadMenuController persistenceMenu = new();
     private SaveLoadMenuRenderer? persistenceRenderer;
-    private NativeSaveStore? persistenceStore;
+    private ISaveGameStore? persistenceStore;
     private SaveSlotInfo[] persistenceSlots = [];
     private LegacySlotMetadata[] persistenceMetadata = [];
     private ushort[]? persistenceBackground;
     private int persistenceSelection;
     private LegacySaveImage? persistenceLegacyTemplate;
-    private NativeSaveStore PersistenceStore => persistenceStore ??= new(Path.Combine(ActiveProfileDirectory, "saves"), root);
+    private ISaveGameStore PersistenceStore => persistenceStore ??= hostServices.Persistence.OpenSaves(playerProfiles.ActiveId);
+
+    private static byte[] ReadEncodedSave(ISaveGameStore store, int slot)
+    {
+        var content = store.ReadSlot(slot) ?? throw new InvalidDataException("Expected save fixture is missing.");
+        return content.Native?.Encode() ?? content.Legacy!.Encode();
+    }
 
     private void EnterPersistence(int mode)
     {

@@ -59,6 +59,8 @@ public sealed class InputRouter : IDisposable
     private readonly PadSample[] samples = new PadSample[PadCount];
     private readonly PadSample[] axisActivityBaselines = new PadSample[PadCount];
     private readonly bool[] connectedBefore = new bool[PadCount];
+    // Keep real connection samples visible while blocking held action tokens until neutral.
+    private readonly bool[] waitForPadNeutral = new bool[PadCount];
     private bool wasFocused = true;
     private long externalActivitySequence;
     private int lastWindowMouseX = int.MinValue, lastWindowMouseY = int.MinValue;
@@ -144,6 +146,7 @@ public sealed class InputRouter : IDisposable
         Profile = profile;
         this.legacy = legacy;
         this.pads = pads;
+        Array.Fill(waitForPadNeutral, true);
     }
 
     /// <summary>Sets the Core-selected mobile scene context and its semantic touch layout.</summary>
@@ -463,6 +466,7 @@ public sealed class InputRouter : IDisposable
         if (wasFocused && !focused)
         {
             FocusPauseRequested = true;
+            Array.Fill(waitForPadNeutral, true);
             Clear();
             StopVibration();
         }
@@ -498,9 +502,14 @@ public sealed class InputRouter : IDisposable
             var s = pads.Read(slot);
             samples[slot] = s;
             nextProbe[slot] = now + ReconnectPollMilliseconds;
+            if (!s.Connected)
+                waitForPadNeutral[slot] = true;
+            else if (waitForPadNeutral[slot] && focused && !HasMeaningfulPadInput(s))
+                waitForPadNeutral[slot] = false;
+            bool rearming = waitForPadNeutral[slot];
             bool firstConnection = s.Connected && !connectedBefore[slot];
             if (s.Connected) connectedBefore[slot] = true;
-            bool canReportActivity = focused && !resumed && s.Connected && (before.Connected || firstConnection);
+            bool canReportActivity = focused && !resumed && s.Connected && !rearming && (before.Connected || firstConnection);
             bool axisActivity = false;
             if (canReportActivity) axisActivity = HasIntentionalAxisMovement(ref axisActivityBaselines[slot], s);
             else axisActivityBaselines[slot] = s;
@@ -513,7 +522,7 @@ public sealed class InputRouter : IDisposable
                 StopVibration();
             }
 
-            if (!focused || !s.Connected)
+            if (!focused || !s.Connected || rearming)
             {
                 continue;
             }
@@ -608,6 +617,11 @@ public sealed class InputRouter : IDisposable
         return after.LeftTrigger >= Profile.TriggerThreshold && before.LeftTrigger < Profile.TriggerThreshold
             || after.RightTrigger >= Profile.TriggerThreshold && before.RightTrigger < Profile.TriggerThreshold;
     }
+
+    private bool HasMeaningfulPadInput(PadSample sample) => sample.Buttons != 0
+        || sample.LeftTrigger >= Profile.TriggerThreshold || sample.RightTrigger >= Profile.TriggerThreshold
+        || Math.Abs((int)sample.LX) >= Profile.DeadZone || Math.Abs((int)sample.LY) >= Profile.DeadZone
+        || Math.Abs((int)sample.RX) >= Profile.DeadZone || Math.Abs((int)sample.RY) >= Profile.DeadZone;
 
     private void SetInputSource(InputSourceKind kind, int identity)
     {

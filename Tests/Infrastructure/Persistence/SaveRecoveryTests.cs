@@ -6,8 +6,9 @@ using Atria.Core.Persistence;
 using Atria.Core.Presentation.Exploration;
 using Atria.Core.Presentation.Persistence;
 using Atria.Core.Resources.World;
+using Atria.Infrastructure.Persistence;
 
-namespace Tests.Core.Persistence;
+namespace Tests.Infrastructure.Persistence;
 
 internal static class SaveRecoveryTests
 {
@@ -15,7 +16,7 @@ internal static class SaveRecoveryTests
     {
         string directory = Path.GetFullPath(Path.Combine(root, "..", "audit", "save-recovery", Guid.NewGuid().ToString("N")));
         Directory.CreateDirectory(directory);
-        var store = new NativeSaveStore(directory, root);
+        var store = new NativeSaveStore(directory, root, new DesktopStoragePathPolicy());
         var state = new GameState { Mode = 300, Money = 123 };
         var metadata = LegacySlotMetadata.Empty([]).WithCurrent("Town"u8, "Region"u8, 300, 0, 1, 2, []);
         var image = NativeSaveImage.Capture(state, 300, new WorldAreaStore(),
@@ -59,7 +60,7 @@ internal static class SaveRecoveryTests
         string blocked = Path.Combine(directory, "blocked");
         Directory.CreateDirectory(blocked);
         File.WriteAllText(Path.Combine(blocked, "recovery-backups"), "not a directory");
-        var blockedStore = new NativeSaveStore(blocked, root);
+        var blockedStore = new NativeSaveStore(blocked, root, new DesktopStoragePathPolicy());
         File.WriteAllBytes(blockedStore.GetSlotPath(0), corrupt);
         File.WriteAllBytes(blockedStore.GetSlotPath(-1), corrupt);
         File.WriteAllBytes(blockedStore.GetSlotPath(-2), valid);

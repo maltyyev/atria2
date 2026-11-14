@@ -32,22 +32,20 @@ public sealed partial class GameSession
         string output = Path.Combine(Path.GetFullPath(Path.Combine(resourceRoot, "..")), "audit", "profile-session", Guid.NewGuid().ToString("N"));
         var previous = GameText.Current;
         GameText.Use(new LocalizationCatalog(Path.Combine(AppContext.BaseDirectory, "assets", "localization")));
-        Directory.CreateDirectory(Path.Combine(output, "saves"));
-        File.Copy(fixture, Path.Combine(output, "saves", "atria000.sav"));
         using var probeHost = createHost(resourceRoot, musicRoot, output, 60, true);
         var session = probeHost.Session;
         var window = probeHost.Window;
         try
         {
+            probeHost.SeedSave(0, File.ReadAllBytes(fixture));
             VerifyMainMenuHintIntegration(session);
             var first = session.playerProfiles.Active;
-            string save = session.PersistenceStore.GetSlotPath(0);
-            Check(File.Exists(save), "real legacy save is migrated at startup");
+            byte[] firstSave = ReadEncodedSave(session.PersistenceStore, 0);
             var configured = session.controls.Profile;
             configured.AutosaveLimit = 5;
             session.ApplyModernSettings(configured, new NativeSettingsState(1, 3, 1));
             session.ChangeLanguage("be-BY");
-            string firstPreferences = File.ReadAllText(session.preferencesStore!.FilePath);
+            var firstPreferences = session.preferencesStore!.Read(session.defaultBindings);
             var second = session.playerProfiles.Create("Святлана");
             session.SwitchPlayerProfile(second);
             Check(session.PersistenceStore.InspectLibrary(false).Length == 0, "new profile has no saves");
@@ -57,9 +55,15 @@ public sealed partial class GameSession
             session.SwitchPlayerProfile(first);
             Check(session.controls.Profile.AutosaveLimit == 5 && session.settings.Music == 1
                 && session.settings.Effects == 3 && GameText.Current.Language == "be-BY", "return restores profile settings and language");
-            Check(session.PersistenceStore.GetSlotPath(0) == save && File.ReadAllBytes(save).AsSpan().SequenceEqual(File.ReadAllBytes(fixture)),
+            Check(ReadEncodedSave(session.PersistenceStore, 0).AsSpan().SequenceEqual(firstSave),
                 "return restores untouched save library");
-            Check(File.ReadAllText(session.preferencesStore!.FilePath) == firstPreferences, "another profile cannot overwrite settings");
+            var restoredPreferences = session.preferencesStore!.Read(session.defaultBindings);
+            Check(ControlProfileStore.Encode(restoredPreferences.Controls).AsSpan().SequenceEqual(ControlProfileStore.Encode(firstPreferences.Controls))
+                && restoredPreferences.Audio.Encode().AsSpan().SequenceEqual(firstPreferences.Audio.Encode())
+                && LocalSettingsCodec.Encode(restoredPreferences.Audio, restoredPreferences.LegacyBindings)
+                    .AsSpan().SequenceEqual(LocalSettingsCodec.Encode(firstPreferences.Audio, firstPreferences.LegacyBindings))
+                && restoredPreferences.Language == firstPreferences.Language,
+                "another profile cannot overwrite settings");
 
             foreach (string language in new[] { "ru-RU", "be-BY" })
             {

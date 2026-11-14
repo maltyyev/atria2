@@ -35,8 +35,8 @@ if (args.Length == 3 && args[1] == "--script-only-admission")
 if (args.Length == 3 && args[1] == "--location-ui")
 {
     Console.WriteLine(Tests.Core.World.LocationNavigationTests.Run(args[0]));
-    Console.WriteLine(Tests.Core.Persistence.SessionMigrationTests.Run(args[0], args[2]));
-    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0]);
+    Console.WriteLine(Tests.Infrastructure.Persistence.SessionMigrationTests.Run(args[0], args[2]));
+    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify);
     Console.WriteLine(Tests.Core.Town.TownTests.Run(args[0]));
     Console.WriteLine(Tests.Core.Menu.Feedback011Tests.Run(args[0]));
     Console.WriteLine(Tests.Core.Combat.NarrativeReturnTests.Run(args[0]));
@@ -59,7 +59,7 @@ if (args.Length is 2 or 3 && args[1] == "--narrative-revision")
 {
     Console.WriteLine(Tests.Windows.Combat.NarrativeRevisionTests.Run(args[0], args.Length == 3 ? args[2] : null));
     Console.WriteLine(Tests.Core.Localization.LocalizationTests.Run(args[0]));
-    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0]);
+    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify);
     return;
 }
 
@@ -75,7 +75,7 @@ if (args.Length == 2 && args[1] == "--resource-labels")
 
 if (args.Length == 2 && args[1] == "--save-localization")
 {
-    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0]);
+    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify);
     Console.WriteLine(Tests.Core.Render.LayoutFeedbackTests.Run(args[0]));
     Console.WriteLine(Tests.Core.Render.LayoutFeedbackTests.Run(args[0], "be-BY"));
     Tests.Core.Exploration.WorldRenderTests.Run(args[0]);
@@ -84,7 +84,7 @@ if (args.Length == 2 && args[1] == "--save-localization")
 
 if (args.Length == 2 && args[1] == "--library-save")
 {
-    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0]);
+    Tests.Core.Persistence.RuntimeSnapshotTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify);
     Console.WriteLine(Tests.Core.Town.TigerLibraryTests.Run(args[0]));
     foreach (string result in Tests.Core.Script.ScriptTests.Run(args[0]))
     {
@@ -305,7 +305,7 @@ if (args.Length == 3 && args[2] == "--feedback-035")
     Console.WriteLine(Tests.Core.Combat.CombatOutcomeTests.Run(args[0]));
     Console.WriteLine(Tests.Core.Dungeon.DungeonTests.Run(args[0]));
     Console.WriteLine(Tests.Core.Exploration.ExplorationTests.Run(args[0]));
-    Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0]));
+    Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify));
     return;
 }
 
@@ -357,9 +357,8 @@ if (args.Length == 4 && args[3] == "--autosave-session")
 
 if (args.Length == 2 && args[1] == "--autosave")
 {
-    Console.WriteLine(Tests.Core.Persistence.SaveRecoveryTests.Run(args[0]));
-    Console.WriteLine(Tests.Core.Persistence.AutosaveTests.Run(args[0]));
-    Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0]));
+    Tests.Infrastructure.InfrastructureTestSuite.Run(args[0]);
+    Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify));
     return;
 }
 
@@ -407,6 +406,12 @@ if (args.Length == 2 && args[1] == "--feedback-011")
 if (args.Length == 2 && args[1] == "--save-menu-raster")
 {
     Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.RunMenuRaster(args[0]));
+    return;
+}
+
+if (args.Length == 3 && args[2] == "--save-menu-raster")
+{
+    Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.RunMenuRaster(args[0], args[1]));
     return;
 }
 
@@ -461,9 +466,8 @@ Console.WriteLine(Tests.Core.Menu.MainMenuTests.Run());
 Console.WriteLine(Tests.Windows.Menu.VerticalMenuTests.Run(args[0]));
 Console.WriteLine(Tests.Core.Menu.Feedback011Tests.Run(args[0]));
 Console.WriteLine(Tests.Core.Persistence.PersistenceTests.Run());
-Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0]));
-Console.WriteLine(Tests.Core.Persistence.AutosaveTests.Run(args[0]));
-Console.WriteLine(Tests.Core.Persistence.SaveRecoveryTests.Run(args[0]));
+Console.WriteLine(Tests.Core.Persistence.PersistenceRuntimeTests.Run(args[0], Tests.Infrastructure.Localization.SaveLocalizationTests.Verify));
+Tests.Infrastructure.InfrastructureTestSuite.Run(args[0]);
 Console.WriteLine(Tests.Core.Audio.MusicTests.Run());
 Console.WriteLine(Tests.Windows.Audio.MusicStreamTests.Run(args[1]));
 Console.WriteLine(Tests.Windows.Dialogue.DialogueTests.Run(args[0]));

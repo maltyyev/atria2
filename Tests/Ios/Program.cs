@@ -15,6 +15,7 @@ using Atria.Hosts.Ios;
 using Atria.Platforms.Ios;
 using Tests.Ios;
 using Atria.Core.Resources.Localization;
+using Atria.Infrastructure.Persistence;
 using Atria.Core.Contracts.Input;
 using Atria.Core.Contracts.Presentation;
 using Atria.Core.Presentation.UI;
@@ -129,7 +130,8 @@ if (args.Length == 2)
     using var frames = new MobilePresenter();
     var task = Task.Run(() => GameSession.RunHosted(Path.Combine(assets, "Game"), output,
         sessionWindow, frames, new SilentTestAudio(), new SilentTestMusic(),
-        new GameHostServices(assets, sessionWindow, (_, _, _, _) => default, new SmokeTextRasterizer())));
+        new GameHostServices(assets, sessionWindow, (_, _, _, _) => default, new SmokeTextRasterizer(),
+            new FileGamePersistenceServices(output, Path.Combine(assets, "Game")))));
     uint[] pixels = new uint[MobilePresenter.MaximumPixels];
     var timeout = System.Diagnostics.Stopwatch.StartNew();
     bool menuSeen = false, gameSeen = false, confirmed = false;
