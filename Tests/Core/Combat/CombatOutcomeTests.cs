@@ -12,48 +12,13 @@ public static class CombatOutcomeTests
     public static string Run(string root)
     {
         _ = root;
-        // Actual0.1.2 first-bar log: base105,combo229,variant0,region0 -> old133XP/13gold.
-        Check(CombatOutcomeRewards.Calculate(105, 229, 0, 0) == new CombatOutcomeReward(210, 210, 21), "approved first-bar payout210XP/21gold");
-        foreach (int variant in new[]
-        {
-            0,
-            1,
-            2
-        }
-        )
-        {
-            foreach (int region in Enumerable.Range(0, 10))
-            {
-                var expected = CombatOutcomeRewards.Calculate(105, 0, variant, region);
-                foreach (int combo in new[]
-                {
-                    int.MinValue,
-                    -1,
-                    1,
-                    229,
-                    100000,
-                    int.MaxValue
-                }
-                )
-                {
-                    Check(CombatOutcomeRewards.Calculate(105, combo, variant, region) == expected, "payout independent of all combo history");
-                }
-            }
-        }
-
-        Check(CombatOutcomeRewards.Calculate(100, 64, 0, 3) == new CombatOutcomeReward(2060, 2060, 206), "double after type0 region adjustment");
-        Check(CombatOutcomeRewards.Calculate(11, 16, 1, 3) == new CombatOutcomeReward(1532, 1532, 153), "type1 rounds baseline half before doubling");
-        Check(CombatOutcomeRewards.Calculate(101, 7, 2, 4) == new CombatOutcomeReward(1700, 1700, 170), "type2 halves baseline before region and doubling");
-        Check(CombatOutcomeRewards.Calculate(0, 999, 0, 0) == new CombatOutcomeReward(20, 20, 2), "baseline zero fallback then double");
-        Check(CombatOutcomeRewards.Calculate(16384, 0, 0, 0) == new CombatOutcomeReward(32768, 32767, 3276), "signed reward channel saturates instead of becoming negative");
-        Check(CombatOutcomeRewards.Calculate(int.MaxValue, 0, 1, 9).SignedAward == 32767, "wide intermediate prevents arithmetic wrap");
-        Check(CombatOutcomeRewards.CalculateOriginal(100, 64, 0, 3) == new CombatOutcomeReward(1038, 1038, 103), "type0 area3 reward");
-        Check(CombatOutcomeRewards.CalculateOriginal(10, 16, 1, 3) == new CombatOutcomeReward(768, 768, 76), "type1 signed half then area3 bonus");
-        Check(CombatOutcomeRewards.CalculateOriginal(101, 7, 2, 4) == new CombatOutcomeReward(850, 850, 85), "type2 truncating half then area4 bonus");
-        Check(CombatOutcomeRewards.CalculateOriginal(0, 0, 0, 0).SignedAward == 10, "zero fullaward becomes ten");
-        Check(CombatOutcomeRewards.CalculateOriginal(65536, 0, 0, 0).SignedAward == 0, "word truncation happens after zero fallback");
-        Check(CombatOutcomeRewards.CalculateOriginal(-17, -1, 2, 0).SignedAward == -9, "arithmeticshift combo and signed division");
-        Check(CombatOutcomeRewards.CalculateOriginal(int.MaxValue, 8, 99, 0).FullValue == int.MinValue, "native wrapping award addition");
+        Check(CombatOutcomeRewards.Calculate(105, 0, 0) == new CombatOutcomeReward(210, 210, 21), "Opening tavern battle gives 210 XP and 21 gold");
+        Check(CombatOutcomeRewards.Calculate(100, 0, 3) == new CombatOutcomeReward(2060, 2060, 206), "double after type0 region adjustment");
+        Check(CombatOutcomeRewards.Calculate(11, 1, 3) == new CombatOutcomeReward(1532, 1532, 153), "type1 rounds baseline half before doubling");
+        Check(CombatOutcomeRewards.Calculate(101, 2, 4) == new CombatOutcomeReward(1700, 1700, 170), "type2 halves baseline before region and doubling");
+        Check(CombatOutcomeRewards.Calculate(0, 0, 0) == new CombatOutcomeReward(20, 20, 2), "baseline zero fallback then double");
+        Check(CombatOutcomeRewards.Calculate(16384, 0, 0) == new CombatOutcomeReward(32768, 32767, 3276), "signed reward channel saturates instead of becoming negative");
+        Check(CombatOutcomeRewards.Calculate(int.MaxValue, 1, 9).SignedAward == 32767, "wide intermediate prevents arithmetic wrap");
         var state = new GameState
         {
             Money = 100
@@ -88,7 +53,7 @@ public static class CombatOutcomeTests
         Put(3, 0x160, 1); //224zero: do not copy this member.
         state.Globals[60] = 1;
         List<CombatOutcomeEffect> effects = [];
-        var reward = CombatOutcomeRewards.Complete(state, actors, 2, new(1, true, 100, 64, 0, 3), effect =>
+        var reward = CombatOutcomeRewards.Complete(state, actors, 2, new(1, true, 100, 0, 3), effect =>
         {
             if (effect.Kind == CombatOutcomeEffectKind.AwardExperience)
             {
@@ -104,7 +69,7 @@ public static class CombatOutcomeTests
         Check(effects.Select(e => e.Kind).SequenceEqual(new[] { CombatOutcomeEffectKind.AwardExperience, CombatOutcomeEffectKind.ReleaseBattleMenu, CombatOutcomeEffectKind.ReleaseCombatResources, CombatOutcomeEffectKind.ResetDisplayAndClear })
 && state.Globals[60] == 0 && state.Globals[80] == 0, "ordered cleanup after synchronous award");
         effects.Clear();
-        CombatOutcomeRewards.Complete(state, actors, 2, new(1, false, 999, 0, 0, 0), effects.Add);
+        CombatOutcomeRewards.Complete(state, actors, 2, new(1, false, 999, 0, 0), effects.Add);
         Check(!effects.Any(e => e.Kind == CombatOutcomeEffectKind.AwardExperience) && state.Money == 306, "return1 without award creates neither XP nor gold");
         int counter = 0;
         List<CombatOutcomeReturnEffect> returns = [];
@@ -122,7 +87,7 @@ public static class CombatOutcomeTests
         CombatOutcomeReturn.Apply(state, 2, ref counter, returns.Add);
         Check(state.Mode == 1100 && state.ModeStackDepth == -1 && state.ScriptActive == 0 && state.EndingResetFlag == 0 && counter == 0
 && returns.Single().Kind == CombatOutcomeReturnEffectKind.ResetStackAndPushGameOver, "defeat state before native stack push");
-        return "Combat outcome: native reward arithmetic, equipment/inventory copyback, synchronous award ordering, distinct return1/noaward and defeat";
+        return "Combat outcome: fixed rewards, equipment/inventory copyback, synchronous award ordering, distinct return1/noaward and defeat";
     }
 
     private static void Check(bool value, string message)

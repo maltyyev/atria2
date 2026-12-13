@@ -137,17 +137,10 @@ public sealed partial class GameSession
                 result.ReturnCode,
                 state.Globals[61] == 1,
                 entry.Runtime.AccumulatedAward,
-                combat.Execution.Hits.Hits.ComboTotal,
                 state.BattleVariant,
                 region
             );
-            if (outcome.RewardEligible)
-            {
-                var reward = CombatOutcomeRewards.Calculate(outcome.BaseAward, outcome.ComboTotal, outcome.Variant, outcome.RegionIndex);
-                Console.WriteLine($"Combat reward: policy=fixed-double-no-combo, base={outcome.BaseAward}, ignoredCombo={outcome.ComboTotal}, variant={outcome.Variant}, region={outcome.RegionIndex}, total={reward.FullValue}, signedXP={reward.SignedAward}, gold={reward.MoneyDelta}.");
-            }
-
-            CombatOutcomeRewards.Complete(state, entry.Runtime.Actors, entry.Runtime.Scene.PartyStartIndex, outcome, effect =>
+            var reward = CombatOutcomeRewards.Complete(state, entry.Runtime.Actors, entry.Runtime.Scene.PartyStartIndex, outcome, effect =>
             {
                 switch (effect.Kind)
                 {
@@ -171,6 +164,8 @@ public sealed partial class GameSession
                         throw new ArgumentOutOfRangeException(nameof(effect));
                 }
             });
+            if (reward is { } awarded)
+                Console.WriteLine($"Combat reward: base={outcome.BaseAward}, variant={outcome.Variant}, region={outcome.RegionIndex}, total={awarded.FullValue}, signedXP={awarded.SignedAward}, gold={awarded.MoneyDelta}.");
             //Retain the modern window/devices and immutable scene assets through the native owner change.
             exclusiveSound.Stop();
             StopAudio();

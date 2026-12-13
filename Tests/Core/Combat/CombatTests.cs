@@ -648,7 +648,7 @@ public static class CombatTests
             return 9;
         }, particle => actualEvents.Add("hitparticle" + particle.Id), sound => actualEvents.Add("hitsound" + sound), () => reactionCalls++, _ => throw new InvalidOperationException("Bounded high-HP fixture must not die."));
         Check(hit == CombatHitResult.DamageApplied && reactionCalls == 1 && hitState.LastHitTargets[8] == 3 && I(hitTarget.State, 0x170) < 10000
-&& I(hitTarget.State, 0x365) == 0 && hitState.ComboTotal == 0 && hitRolls == 2 + (roland.Animation.CurrentFrame.Words[23] > 6 ? 1 : 0), "Actual Roland/BANDIT1 hit flow preserves guard/base/critical RNG, reaction boundary and first zero combo.");
+&& I(hitTarget.State, 0x365) == 0 && hitRolls == 2 + (roland.Animation.CurrentFrame.Words[23] > 6 ? 1 : 0), "Actual Roland/BANDIT1 hit flow preserves guard/base/critical RNG, reaction boundary and first zero combo.");
         var hitExecutor = new CombatHitExecutor(runtime, state, () => 9, particle => actualEvents.Add("actualparticle" + particle.Id), sound => actualEvents.Add("actualsound" + sound));
         Check(hitExecutor.Execute(8, 3, 1400) == CombatHitResult.DamageApplied && (I(hitTarget.State, 0xb1) is 7 or 8)
 && hitTarget.Animation!.BoundFrameIndex == 0 && hitExecutor.Hits.LastHitTargets[8] == 3, "Production hit executor binds actual BANDIT1 reaction sequence and preserves managed last-hit identity.");

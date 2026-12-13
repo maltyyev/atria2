@@ -15,10 +15,6 @@ public enum CombatHitResult
 
 public sealed class CombatHitState
 {
-    public int ComboTotal
-    {
-        get; internal set;
-    }
     public int[] LastHitTargets
     {
         get;
@@ -169,10 +165,6 @@ public static class CombatHitRuntime
         if (targetType < CombatCharacterTypes.FirstEnemy && combo > LastUnprotectedComboHit)
         {
             d.Invulnerable = ComboProtectionTicks;
-        }
-        else
-        {
-            hits.ComboTotal = unchecked(hits.ComboTotal + combo);
         }
 
         amount = CombatAttackDamageMath.CriticalAmount(a.AttackStats, frame, amount, nextNativeRandom);
