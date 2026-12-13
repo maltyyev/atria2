@@ -162,9 +162,13 @@ public static class VerticalMenuTests
                 GameText.Use(new LocalizationCatalog(localizationRoot, language));
                 var mobileView = new MainMenuView(assetRoot, mobile: true);
                 uint[] initial = mobileView.Render(0, false, false, true, false, "", mobileStart).ToArray();
+                object first = mobileView.FrameToken;
+                mobileView.Render(0, false, false, true, false, "", mobileStart);
+                Check(ReferenceEquals(first, mobileView.FrameToken), "idle menu retained the same frame");
                 BitmapTestWriter.Save(Path.Combine(output, $"mobile-{language}-new-game.bmp"), initial,
                     MainMenuLayout.Width, MainMenuLayout.Height);
                 uint[] continuing = mobileView.Render(0, false, false, true, false, "", mobileContinue).ToArray();
+                Check(!ReferenceEquals(first, mobileView.FrameToken), "Continue invalidated the previous frame");
                 BitmapTestWriter.Save(Path.Combine(output, $"mobile-{language}-continue.bmp"), continuing,
                     MainMenuLayout.Width, MainMenuLayout.Height);
                 Check(!initial.AsSpan().SequenceEqual(continuing), $"{language} policy change redraws New Game as Continue");

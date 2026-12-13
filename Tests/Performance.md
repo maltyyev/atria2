@@ -36,3 +36,11 @@ Set `ATRIA_FRAME_STATS=1` in the WSL environment of `Build/Ios/Build-Host.sh` fo
 Read the latest host log with `Build/Ios/Read-Logs.py`. Each `FrameStats` line gives elapsed milliseconds, completed Metal submissions, distinct Core frame sequences, skipped sequence numbers and intervals between completions for fresh frames. A new sequence can contain the same pixels. These are submission measurements, not display scanout times. The first frame starts the clock. Scene changes, resizes and suspension split windows, and samples shorter than one second are omitted.
 
 Use `1000 * new / ms` for the fresh frame rate. Compare median, p95, p99, maximum and counts above 50 ms alongside CPU time per elapsed second. Peak RSS is a process high-water mark. Use a memory profiler to investigate retained allocations. Thermal state and CPU time alone cannot establish battery savings. Measure discharge separately with the cable disconnected and a repeatable workload.
+
+### Build 12 checks
+
+Build 12 adds `polls`, the number of draw callbacks sampled while a texture was available. Input and native UI updates run before the frame reuse check. A static menu can report zero submissions while still receiving about 60 polls per second. Confirm selection, confirmation, cancellation, language changes, rotation and resume all repaint the correct view. Time between intentional screen changes includes the player's idle time.
+
+The Windows-hosted mobile probe measured 11,120,440 bytes allocated across 10,000 unchanged combat overlay updates before caching and 440 bytes after caching. The allocation counter covers only the thread publishing snapshots. This test excludes Metal, audio and the rest of combat.
+
+In a three-second managed idle test, the consumer saw one sequence across 180 polls after warmup. Check the physical device log separately. Compare per-battle opportunity counts against logical frames as well as wall-clock duration. Faster polling can change the number of actor updates in a real fight even when the controlled replay matches.

@@ -42,7 +42,7 @@ public sealed partial class GameSession
         inputHintsDirty = false;
         presenter.Resize(size.Width, size.Height);
         presenter.SetFrameSize(MainMenuLayout.Width, MainMenuLayout.Height);
-        presenter.Present(frame);
+        presenter.PresentCached(frame, mainMenuView.FrameToken);
         return true;
     }
 }

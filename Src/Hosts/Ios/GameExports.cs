@@ -208,14 +208,14 @@ public static unsafe class GameExports
         catch (Exception ex) { Fail(ex); }
     }
 
-    /// <summary>Copies a tightly packed BGRA frame into caller-owned memory.</summary>
+    /// <summary>Copies BGRA pixels only when the caller's sequence is stale. Zero requests a full frame.</summary>
     [UnmanagedCallersOnly(EntryPoint = "atria_frame")]
-    public static int Frame(uint* destination, int capacity, int* width, int* height)
+    public static int Frame(uint* destination, int capacity, int* width, int* height, int previousSequence)
     {
         try
         {
             if (destination == null || width == null || height == null || capacity < 0 || capacity > MobilePresenter.MaximumPixels) return -1;
-            return session.CopyFrame(new Span<uint>(destination, capacity), out *width, out *height);
+            return session.CopyFrame(new Span<uint>(destination, capacity), out *width, out *height, previousSequence);
         }
         catch (Exception ex) { Fail(ex); return -1; }
     }

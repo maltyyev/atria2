@@ -11,6 +11,7 @@ import NativeCore
     private var texture: MTLTexture?
     private var pixels: UnsafeMutablePointer<UInt32>
     private var lastSequence: Int32 = 0
+    private var needsPresentation = true
 #if ATRIA_FRAME_STATS
     let stats = FrameStatistics()
 #endif
@@ -58,10 +59,13 @@ import NativeCore
         view.delegate = self
     }
 
-    /// Copies the latest managed frame and presents it without changing game state.
+    /// Repaint the retained texture after a drawable or focus change, even in a static menu.
+    func invalidateDisplay() { needsPresentation = true }
+
+    /// Poll input on every callback. Only upload new pixels and only redraw when needed.
     func draw(in view: MTKView) {
         onFrame?()
-        let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight)
+        let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence)
         if sequence > 0 && sequence != lastSequence {
             if texture?.width != Int(frameWidth) || texture?.height != Int(frameHeight) {
                 let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
@@ -70,14 +74,24 @@ import NativeCore
                 descriptor.usage = .shaderRead
                 texture = view.device?.makeTexture(descriptor: descriptor)
             }
-            updateContentViewport()
+            guard let texture else {
+                onError?("Cannot allocate Metal frame texture.")
+                return
+            }
             if lastSequence == 0 { onFirstFrame?(frameWidth, frameHeight) }
-            texture?.replace(region: MTLRegionMake2D(0, 0, Int(frameWidth), Int(frameHeight)), mipmapLevel: 0,
+            texture.replace(region: MTLRegionMake2D(0, 0, Int(frameWidth), Int(frameHeight)), mipmapLevel: 0,
                 withBytes: pixels, bytesPerRow: Int(frameWidth) * 4)
             lastSequence = sequence
+            needsPresentation = true
+            updateContentViewport()
         }
-        updateContentViewport()
-        if let texture, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+        guard let texture else { return }
+#if ATRIA_FRAME_STATS
+        var submitted = false
+        defer { stats.poll(sequence: lastSequence, width: texture.width, height: texture.height, submitted: submitted) }
+#endif
+        guard needsPresentation else { return }
+        if let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
            let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: pass) {
             let viewport = drawableViewport
             encoder.setViewport(MTLViewport(originX: viewport.x, originY: viewport.y,
@@ -90,16 +104,20 @@ import NativeCore
             command.commit()
             // Reuse the shared texture only after Metal has finished sampling it.
             command.waitUntilCompleted()
-#if ATRIA_FRAME_STATS
             if command.status == .completed {
-                stats.completed(sequence: lastSequence, width: texture.width, height: texture.height)
-            }
+                needsPresentation = false
+#if ATRIA_FRAME_STATS
+                submitted = true
 #endif
+            }
             if command.status == .error { onError?("Metal command failed: \(String(describing: command.error))") }
         }
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { updateContentViewport(drawableSize: size) }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        invalidateDisplay()
+        updateContentViewport(drawableSize: size)
+    }
 
     /// Recomputes after drawable, frame, or source-texture changes; callbacks run only on geometry changes.
     func updateContentViewport(drawableSize: CGSize? = nil) {
@@ -113,6 +131,7 @@ import NativeCore
         let next = CGRect(x: CGFloat(drawableViewport.x) * scaleX, y: CGFloat(drawableViewport.y) * scaleY,
             width: CGFloat(drawableViewport.width) * scaleX, height: CGFloat(drawableViewport.height) * scaleY)
         guard next != contentViewport else { return }
+        invalidateDisplay()
         contentViewport = next
         onContentViewportChanged?(next)
     }

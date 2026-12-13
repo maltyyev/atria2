@@ -116,6 +116,29 @@ using (var frames = new MobilePresenter())
     Check(frames.CopyFrame(copy, out int width, out int height) > 0 && width == 2 && height == 2 && copy[0] == 1,
         "Presenter retained producer memory.");
     Check(frames.CopyFrame(new uint[3], out _, out _) == -1, "Presenter allowed a short target.");
+    object menu = new();
+    IFramePresenter source = frames;
+    source.PresentCached(original, menu);
+    int cached = frames.CopyFrame(copy, out _, out _);
+    Check(copy[0] == 99, "Cached frame did not replace the first picture.");
+    copy[0] = 42;
+    source.PresentCached(original, menu);
+    Check(frames.CopyFrame(copy, out _, out _, cached) == cached && copy[0] == 42,
+        "A repeated menu copied unchanged pixels or advanced the sequence.");
+    Check(frames.CopyFrame(copy, out _, out _) == cached && copy[0] == 99,
+        "A new consumer could not recover the cached frame.");
+    source.PresentCached(original, new object());
+    int changed = frames.CopyFrame(copy, out _, out _, cached);
+    Check(changed != cached, "A menu refresh did not invalidate cached pixels.");
+    source.Present([8, 7, 6, 5]);
+    source.PresentCached(original, menu);
+    Check(frames.CopyFrame(copy, out _, out _, changed) != changed && copy[0] == 99,
+        "Returning to a menu after regular rendering kept the wrong pixels.");
+    frames.SetFrameSize(4, 1);
+    Check(frames.CopyFrame(copy, out _, out _) == 0, "Reshape exposed stale pixels with the same area.");
+    source.PresentCached(original, menu);
+    Check(frames.CopyFrame(copy, out width, out height) > 0 && (width, height) == (4, 1),
+        "A reshaped frame stayed invalid.");
     frames.SetFrameSize(3, 2);
     Check(frames.CopyFrame(copy, out _, out _) == 0, "Resize exposed old pixels with new dimensions.");
 }

@@ -119,12 +119,12 @@ public sealed class MobileSession
     }
 
     /// <summary>Copies the current owned frame while protecting it from session disposal.</summary>
-    public int CopyFrame(Span<uint> destination, out int width, out int height)
+    public int CopyFrame(Span<uint> destination, out int width, out int height, int previousSequence)
     {
         lock (sync)
         {
             if (presenter is null) { width = height = 0; return 0; }
-            return presenter.CopyFrame(destination, out width, out height);
+            return presenter.CopyFrame(destination, out width, out height, previousSequence);
         }
     }
 

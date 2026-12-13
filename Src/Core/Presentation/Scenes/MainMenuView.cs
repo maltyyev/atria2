@@ -18,6 +18,9 @@ public sealed class MainMenuView(string assetRoot, bool mobile = false)
     private bool cachedCanContinue, cachedShowQuit;
     private bool profileHintDirty = true;
 
+    /// <summary>Identifies the current pixels without retaining the view or its buffers in a presenter.</summary>
+    public object FrameToken { get; private set; } = new();
+
     /// <summary>Forces the cached profile hint strip to redraw on the next frame.</summary>
     internal void InvalidateProfileHint() => profileHintDirty = true;
 
@@ -52,7 +55,10 @@ public sealed class MainMenuView(string assetRoot, bool mobile = false)
         }
 
         if (profileHintDirty || cachedProfile != profile)
+        {
             DrawProfileHint(profile, confirmation || quit);
+            FrameToken = new();
+        }
         return presentation;
     }
 

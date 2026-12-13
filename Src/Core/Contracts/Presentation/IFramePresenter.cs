@@ -17,4 +17,7 @@ public interface IFramePresenter
 
     /// <summary>Consumes a tightly packed BGRA frame before returning; may wait to pace presentation.</summary>
     void Present(ReadOnlySpan<uint> pixels);
+
+    /// <summary>Repeated presentations with the same token have identical pixels. Hosts may reuse their last copy.</summary>
+    void PresentCached(ReadOnlySpan<uint> pixels, object token) => Present(pixels);
 }

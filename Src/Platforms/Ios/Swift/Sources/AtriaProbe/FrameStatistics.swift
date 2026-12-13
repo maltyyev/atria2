@@ -10,7 +10,7 @@ import QuartzCore
     private var start = 0.0, previous = 0.0
     private var cpuStart = 0.0
     private var last: Int32 = 0
-    private var submissions = 0, skipped = 0
+    private var polls = 0, submissions = 0, skipped = 0
     private var intervals: [Double] = []
 
     func changeScene(_ next: String) {
@@ -20,7 +20,7 @@ import QuartzCore
     }
 
     /// One interval spans two successful completions with different Core sequence numbers.
-    func completed(sequence: Int32, width: Int, height: Int) {
+    func poll(sequence: Int32, width: Int, height: Int, submitted: Bool) {
         let now = CACurrentMediaTime()
         if self.width != width || self.height != height {
             finish()
@@ -34,8 +34,9 @@ import QuartzCore
             last = sequence
             return
         }
-        submissions += 1
-        if last != sequence {
+        polls += 1
+        if submitted { submissions += 1 }
+        if submitted && last != sequence {
             intervals.append((now - previous) * 1000)
             skipped += max(0, Int(sequence) - Int(last) - 1)
             previous = now
@@ -58,13 +59,14 @@ import QuartzCore
             let peak = getrusage(RUSAGE_SELF, &usage) == 0 ? Int(usage.ru_maxrss) : -1
             let thermal = ProcessInfo.processInfo.thermalState.rawValue
             let report = "FrameStats scene=\(scene) size=\(width)x\(height) ms=\(Int(elapsed * 1000))"
-                + " metal=\(submissions) new=\(intervals.count) skipped=\(skipped)"
+                + " polls=\(polls) metal=\(submissions) new=\(intervals.count) skipped=\(skipped)"
                 + " p50ms=\(percentile(50)) p95ms=\(percentile(95)) p99ms=\(percentile(99))"
                 + " maxMs=\(intervals.last ?? 0) over50=\(intervals.filter { $0 > 50 }.count)"
                 + " cpuMs=\(Int(cpu * 1000)) peakRSS=\(peak) thermal=\(thermal)"
             DispatchQueue.global(qos: .utility).async { AppLog.write(report) }
         }
         intervals.removeAll(keepingCapacity: true)
+        polls = 0
         submissions = 0
         skipped = 0
         start = 0

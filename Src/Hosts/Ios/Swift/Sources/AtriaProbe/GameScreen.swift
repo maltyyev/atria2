@@ -502,6 +502,7 @@ struct GameScreen: UIViewControllerRepresentable {
         let size = renderer?.view.drawableSize ?? CGSize(width: 1280, height: 720)
         atria_surface(Int32(max(1, size.width)), Int32(max(1, size.height)), focused ? 1 : 0)
         if focused {
+            renderer?.invalidateDisplay()
             session.resume(owner: sessionOwner)
             sendTouchSample()
         }
