@@ -49,7 +49,7 @@ public sealed class TownArtworkLayout
             var manifest = JsonSerializer.Deserialize(File.ReadAllBytes(path), TownArtworkLayoutJsonContext.Default.TownArtworkLayoutManifest)
                 ?? throw new InvalidDataException("Town layout is empty.");
             if (manifest.Version != 1 || !string.Equals(ArtworkSceneAssets.NormalizeResourceId(manifest.ResourceId), stableId, StringComparison.Ordinal)
-                || manifest.Objects is null || manifest.Objects.Length is < 1 or > 64)
+                || manifest.Objects is null || manifest.Objects.Length > 64)
                 throw new InvalidDataException("Town layout version, identity, or object count is invalid.");
             var indices = new HashSet<int>();
             foreach (TownArtworkObject item in manifest.Objects)

@@ -6,6 +6,12 @@ using Atria.Platforms.Windows.Win32;
 UnicodeText.UseRasterizer(new DirectWriteRasterizer());
 Tests.Windows.WindowsSessionProbeHost.VerifyLifetimeContract();
 
+if (args.Length == 2 && args[1] == "--artwork-pack")
+{
+    Tests.Windows.Artwork.ArtworkPackTests.Verify(Path.GetFullPath(args[0]));
+    return;
+}
+
 if (args.Length == 2 && args[1] == "--town-layout")
 {
     Console.WriteLine(Tests.Windows.Artwork.TownArtworkTests.VerifyEntrances(args[0], Path.Combine(AppContext.BaseDirectory, "assets", "interface")));

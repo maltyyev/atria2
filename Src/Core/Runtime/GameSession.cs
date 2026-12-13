@@ -163,6 +163,8 @@ public sealed partial class GameSession : IScriptEffects
         host.BeginMobileOverlayScope = BeginMobileOverlayScope;
         dialogue = new(DialogueCatalog.Load(Path.Combine(root, "roland.idx"), Path.Combine(root, "ROLAND.DAT")), new DialogueModalDriver(host, etc, smallFont, faces, DrawModalHud));
         host.PresentCustomFrame = PresentCustomSceneFrame;
+        portraits = new(Path.Combine(hostServices.InterfaceRoot, "interface", "Artwork", "Portraits"));
+        host.PreparePortrait = PreparePortrait;
         try
         {
             InitializeModernControls(originalBindings);
@@ -552,8 +554,10 @@ public sealed partial class GameSession : IScriptEffects
     private void ComposeScene(GameState value, Span<ushort> target)
     {
         bool artworkTown = IsArtworkTownActive;
-        host.CaptureOverlay = artworkTown;
-        Span<uint> uiOverlay = artworkTown ? host.OverlayPixels : default;
+        portraits.Clear();
+        PrepareStaticArtwork(value.Mode);
+        host.CaptureOverlay = artworkTown || staticSurface is not null;
+        Span<uint> uiOverlay = host.OverlayPixels;
         if (!uiOverlay.IsEmpty) uiOverlay.Clear();
         if (value.Mode == GameMode.MainMenu)
         {
@@ -643,7 +647,7 @@ public sealed partial class GameSession : IScriptEffects
         DrawAutosaveFailure(target, uiOverlay);
     }
 
-    private void DrawModalHud(GameState value, Span<ushort> target) => DrawHud(value, target, true, IsArtworkTownActive ? host.OverlayPixels : default);
+    private void DrawModalHud(GameState value, Span<ushort> target) => DrawHud(value, target, true, host.OverlayPixels);
     private void DrawHud(GameState value, Span<ushort> target, bool modal, Span<uint> overlay = default)
     {
         int anchor = 400;

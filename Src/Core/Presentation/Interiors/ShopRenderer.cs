@@ -267,7 +267,7 @@ public sealed class ShopRenderer
         return ops.AsReadOnly();
     }
 
-    public void Draw(ShopSession session, GameState state, ShopRenderFrame frame, Span<ushort> target)
+    public void Draw(ShopSession session, GameState state, ShopRenderFrame frame, Span<ushort> target, Span<uint> overlay = default)
     {
         if (target.Length != 640 * 480)
         {
@@ -279,10 +279,10 @@ public sealed class ShopRenderer
             switch (op.Primitive)
             {
                 case ShopPrimitive.Tint:
-                    UiRaster.TintHalf(target, 640, 480, 640, op.X, op.Y, op.A, op.B, op.Color);
+                    UiRaster.TintHalf(target, 640, 480, 640, op.X, op.Y, op.A, op.B, op.Color, overlay);
                     break;
                 case ShopPrimitive.Panel:
-                    UiRaster.DrawPanel(etc, op.X, op.Y, op.A, op.B, target);
+                    UiRaster.DrawPanel(etc, op.X, op.Y, op.A, op.B, target, overlay: overlay);
                     break;
                 case ShopPrimitive.ItemSprite:
                 case ShopPrimitive.EtcSprite:
@@ -292,22 +292,22 @@ public sealed class ShopRenderer
                         throw new InvalidDataException("Shop sprite frame is absent.");
                     }
 
-                    SpriteRaster.Draw565(sprites.Frames[op.A], target, 640, 480, 640, op.X, op.Y, op.Blend);
+                    SpriteRaster.Draw565(sprites.Frames[op.A], target, 640, 480, 640, op.X, op.Y, op.Blend, overlay: overlay);
                     break;
                 case ShopPrimitive.Text:
                     var font = op.Small ? small : large;
                     if (op.A > 0)
                     {
                         TextBoxRaster.Draw(font, GameText.Decode(op.Text.Span), target, 640, 480, 640, new(op.X, op.Y, op.X + op.A, op.Y + op.B), op.Color,
-                            op.Style == ShopTextStyle.Solid ? default : Palette(op.Style), frame.TextPhase, op.Wrap);
+                            op.Style == ShopTextStyle.Solid ? default : Palette(op.Style), frame.TextPhase, op.Wrap, overlay: overlay);
                     }
                     else if (op.Style == ShopTextStyle.Solid)
                     {
-                        font.DrawText(op.Text.Span, target, 640, 480, 640, op.X, op.Y, op.Color);
+                        font.DrawText(op.Text.Span, target, 640, 480, 640, op.X, op.Y, op.Color, overlay: overlay);
                     }
                     else
                     {
-                        UiRaster.DrawStyledText(font, op.Text.Span, Palette(op.Style), frame.TextPhase, target, 640, 480, 640, op.X, op.Y);
+                        UiRaster.DrawStyledText(font, op.Text.Span, Palette(op.Style), frame.TextPhase, target, 640, 480, 640, op.X, op.Y, overlay: overlay);
                     }
 
                     break;

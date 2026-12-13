@@ -137,11 +137,12 @@ public sealed class CombatSceneRenderer(CombatSceneRuntime runtime, CombatBattle
             throw new ArgumentException("Combat target must be640x480.");
         }
 
-        primaryBackground.Draw(target, camera.Primary, shakeX);
+        var origin = primaryBackground.Draw(target, camera.Primary, shakeX);
         if (assets.Secondary is not null)
         {
-            assets.Secondary.Draw(target, camera.Secondary ?? throw new InvalidOperationException("Second battle bitmap requires its native scroll layer."));
+            origin = assets.Secondary.Draw(target, camera.Secondary ?? throw new InvalidOperationException("Second battle bitmap requires its native scroll layer."));
         }
+        assets.Artwork?.DrawBackdrop(target, origin.X, origin.Y);
 
         assets.Menu.CopyTo(target, 400 * 640);
         RasterClip clip = new(0, 0, 639, 400);

@@ -110,7 +110,8 @@ public sealed partial class GameSession
         switch (effect.Kind)
         {
             case EndingEffectKind.LoadBackground:
-                endingBackground = LoadTerminationBackground(System.Text.Encoding.ASCII.GetBytes($"END{effect.Value:00}"));
+                endingPlate = $"END{effect.Value:00}";
+                endingBackground = LoadTerminationBackground(System.Text.Encoding.ASCII.GetBytes(endingPlate));
                 break;
             case EndingEffectKind.ReturnMainMenu:
                 gate.SetThresholdMilliseconds(20);
@@ -125,7 +126,7 @@ public sealed partial class GameSession
     private void ComposeEnding(Span<ushort> target)
     {
         (endingBackground ?? throw new InvalidOperationException("Ending background missing.")).CopyTo(target);
-        TerminationRenderer.DrawEnding(endingText ?? throw new InvalidOperationException("Ending text missing."), ending.AdvanceFrame(), smallFont, target);
+        TerminationRenderer.DrawEnding(endingText ?? throw new InvalidOperationException("Ending text missing."), ending.AdvanceFrame(), smallFont, target, host.OverlayPixels);
     }
 
     private void ReturnTerminationMenu()

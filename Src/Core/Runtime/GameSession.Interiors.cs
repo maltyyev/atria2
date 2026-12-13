@@ -68,7 +68,7 @@ public sealed partial class GameSession
 
                 break;
             case InteriorCommandKind.InitializeItemSprites:
-                itemSprites = SpriteFile.Decode(Read("AT2SPR.000", command.Bytes.Span));
+                itemSprites = ItemArtwork.Apply(root, SpriteFile.Decode(Read("AT2SPR.000", command.Bytes.Span)));
                 shopRenderer = null;
                 break;
             case InteriorCommandKind.SelectEventOffer:
@@ -227,13 +227,13 @@ public sealed partial class GameSession
                 throw new InvalidDataException("Interior frame is absent.");
             }
             //4215e0 passes mode5;439530 uses Copy for modes other than1/2/3.
-            SpriteRaster.Draw565(sprites.Frames[frame.ObjectIndex], target, 640, 480, 640, frame.X, frame.Y, SpriteBlend.Copy);
+            SpriteRaster.Draw565(sprites.Frames[frame.ObjectIndex], target, 640, 480, 640, frame.X, frame.Y, SpriteBlend.Copy, overlay: host.OverlayPixels);
         }
 
         if (frame.DrawBuy || frame.DrawSell)
         {
             var current = trade ?? throw new InvalidOperationException("Trade state absent during composition.");
-            (shopRenderer ?? throw new InvalidOperationException("Shop raster absent.")).Draw(current, state, shopClock.AdvanceLogicalFrame(current.Count > 0), target);
+            (shopRenderer ?? throw new InvalidOperationException("Shop raster absent.")).Draw(current, state, shopClock.AdvanceLogicalFrame(current.Count > 0), target, host.OverlayPixels);
         }
     }
 }

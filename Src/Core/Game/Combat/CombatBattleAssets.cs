@@ -1,4 +1,5 @@
 using Atria.Core.Game.State;
+using Atria.Core.Presentation.Combat;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
@@ -17,6 +18,7 @@ public sealed record CombatBattleAssets(
     SpriteFile Numbers
 )
 {
+    public CombatArtwork? Artwork { get; init; }
     public CombatBackgroundLayer? Secondary
     {
         get; init;
@@ -60,6 +62,8 @@ public sealed record CombatBattleAssets(
             throw new InvalidDataException("Invalid original battle bitmap dimensions.");
         }
 
+        var visibleKey = secondary is null ? scene.Source.BackgroundReference.Span : secondKey;
+        string member = bitmaps.Entries[Find(bitmaps, visibleKey)].Name;
         using var sprites = BinderArchive.Open(Path.Combine(root, "SPR.000"));
         return new(
             background.Width,
@@ -67,13 +71,14 @@ public sealed record CombatBattleAssets(
             Convert(background),
             Convert(menu),
             Sprite(sprites, "menuFace.spr"u8),
-            Sprite(sprites, "item.spr"u8),
+            ItemArtwork.Apply(root, Sprite(sprites, "item.spr"u8)),
             Sprite(sprites, "menuArr.spr"u8),
             Sprite(sprites, "magicico.spr"u8),
             Sprite(sprites, "Number.spr"u8)
         )
         {
             Secondary = secondary,
+            Artwork = CombatArtwork.Load(root, member, secondary?.Width ?? background.Width, secondary?.Height ?? background.Height),
             AdditionalHeroFace = scene.HeroCatalog.Find("eiren_wald") >= 0
                 ? SpriteFile.Decode(File.ReadAllBytes(Path.Combine(root, "..", "interface", "EirenFaces.spr"))).Frames[2] : null
         };

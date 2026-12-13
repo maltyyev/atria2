@@ -314,7 +314,7 @@ internal sealed class SessionSnapshotLoader(
             new InteriorController().RestoreRuntime(inside, result.InteriorAssets.Scene);
             if (inside.Mode == GameMode.Shop)
             {
-                result.ItemSprites = SpriteFile.Decode(Read("AT2SPR.000", "item.spr"u8));
+                result.ItemSprites = ItemArtwork.Apply(root, SpriteFile.Decode(Read("AT2SPR.000", "item.spr"u8)));
             }
         }
     }

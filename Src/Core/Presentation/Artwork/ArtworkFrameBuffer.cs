@@ -10,6 +10,9 @@ public sealed class ArtworkFrameBuffer
     private readonly uint[] previousUi = new uint[OverlaySurface.Width * OverlaySurface.Height];
     private readonly int[] boundaries = new int[OverlaySurface.Height + 1];
     private readonly uint[] pixels;
+    private (int Id, int Side, int Offset)? previousPortrait;
+    public int Width => assets.Manifest.Width;
+    public int Height => assets.Manifest.Height;
 
     public ArtworkFrameBuffer(ArtworkSceneAssets assets)
     {
@@ -34,8 +37,15 @@ public sealed class ArtworkFrameBuffer
     }
 
     /// <summary>Restores changed rows before drawing this frame's effects and selection label.</summary>
-    public Span<uint> Begin(ReadOnlySpan<uint> ui, ReadOnlySpan<int> cursors, bool drawEffects, uint tick)
+    public Span<uint> Begin(ReadOnlySpan<uint> ui, ReadOnlySpan<int> cursors, bool drawEffects, uint tick,
+        DialogueArtwork? portraits = null)
     {
+        var nextPortrait = portraits?.Pose;
+        if (previousPortrait != nextPortrait)
+        {
+            Invalidate(Height / 2, Height);
+            previousPortrait = nextPortrait;
+        }
         foreach (var layer in assets.Layers)
             Invalidate(layer.Manifest.Y, layer.Manifest.Height);
 
@@ -59,6 +69,7 @@ public sealed class ArtworkFrameBuffer
             dirty[row] = false;
         }
         renderer.DrawLayers(pixels, cursors, drawEffects, tick);
+        portraits?.Draw(pixels, Width, Height, changedUi);
         return pixels;
     }
 

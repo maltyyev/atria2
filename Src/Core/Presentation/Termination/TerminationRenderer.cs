@@ -23,7 +23,7 @@ public static class TerminationRenderer
         UiRaster.DrawStyledText(font, text, palette, 0, target, 640, 480, 640, x, y);
     }
 
-    public static void DrawEnding(EndingText text, int textY, BitmapFont font, Span<ushort> target)
+    public static void DrawEnding(EndingText text, int textY, BitmapFont font, Span<ushort> target, Span<uint> overlay = default)
     {
         var clip = new RasterClip(0, 150, 640, 351);
         for (int row = 0; row < text.Flow.Lines.Count; row++)
@@ -39,8 +39,8 @@ public static class TerminationRenderer
                 break;
             }
 
-            font.DrawText(text.Flow.Lines[row], target, 640, 480, 640, 101, y + 1, 0, clip);
-            font.DrawText(text.Flow.Lines[row], target, 640, 480, 640, 100, y, 0xffff, clip);
+            font.DrawText(text.Flow.Lines[row], target, 640, 480, 640, 101, y + 1, 0, clip, overlay);
+            font.DrawText(text.Flow.Lines[row], target, 640, 480, 640, 100, y, 0xffff, clip, overlay);
         }
     }
 }

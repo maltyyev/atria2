@@ -21,6 +21,7 @@ namespace Atria.Core.Runtime;
 public sealed partial class GameSession
 {
     private bool battleActive;
+    private CombatArtwork? battleArtwork;
     //Development --session-probe only: recover the complete caller path with the ORIGINAL untimed
     //opportunity loop. This is not a selected production modernization cadence or pacing acceptance.
     private void RunPendingBattle()
@@ -74,6 +75,7 @@ public sealed partial class GameSession
 );
             awardMusicTrack = entry.MusicTrack;
             var backdrop = new CombatSelectionBackdrop(entry.Runtime, entry.Assets, retainedBattleVisualDetail);
+            battleArtwork = entry.Assets.Artwork;
             CombatSelectionAssets? selectionAssets = CombatSelectionAssets.Load(root);
             CombatSelectionRaster? selectionRaster = new(selectionAssets);
             gate.RebaseSchedule();
@@ -157,6 +159,7 @@ public sealed partial class GameSession
                         entry.Dispose();
                         break;
                     case CombatOutcomeEffectKind.ResetDisplayAndClear:
+                        battleArtwork = null;
                         host.FrameBuffer.Clear();
                         host.Present();
                         presents++;
@@ -173,6 +176,7 @@ public sealed partial class GameSession
         }
         finally
         {
+            battleArtwork = null;
             host.Overlay = null;
             controls.InBattle = false;
             controls.Clear();

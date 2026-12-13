@@ -57,6 +57,7 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw "Action $Action failed with exit code $LASTEXITCODE" }
     if($Action -eq 'publish') {
+        & "$projectRoot/Build/Artwork/Prepare.ps1" -Destination "$projectRoot/artifacts/win-x64/assets/interface/Artwork"
         & (Join-Path $projectRoot 'artifacts/win-x64/Atria.exe') --upgrade-localization | Write-Output
         if($LASTEXITCODE -ne 0) { throw 'Localization upgrade failed; previous files and backups were preserved.' }
         & "$projectRoot/Build/Windows/Verify-Package.ps1"
