@@ -44,3 +44,18 @@ Build 12 adds `polls`, the number of draw callbacks sampled while a texture was 
 The Windows-hosted mobile probe measured 11,120,440 bytes allocated across 10,000 unchanged combat overlay updates before caching and 440 bytes after caching. The allocation counter covers only the thread publishing snapshots. This test excludes Metal, audio and the rest of combat.
 
 In a three-second managed idle test, the consumer saw one sequence across 180 polls after warmup. Check the physical device log separately. Compare per-battle opportunity counts against logical frames as well as wall-clock duration. Faster polling can change the number of actor updates in a real fight even when the controlled replay matches.
+
+The [build 12 trace](Ios/iPhone16.build12.csv) covers the same phone at `c454eb4`. The table includes only uninterrupted menu windows, and excludes the transition and selection before each battle. The player stood still in the village **after battle 1** in windows 24–26. The closest reference in build 11 is windows 10–12 before entering the inn. The town label alone cannot confirm identical activity.
+
+| Scene | Sample seconds | Fresh frames/s | Metal completions/s | CPU seconds per 100 s | Intervals over 50 ms | Longest interval, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle menu | 30.01 | 0 | 0 | 3.83 | 0 | — |
+| Village | 30.02 | 60.10 | 60.10 | 66.17 | 0 | 18.71 |
+| World | 23.86 | 59.00 | 59.00 | 30.62 | 1 | 50.04 |
+| Battle 1 | 86.73 | 35.63 | 35.64 | 84.72 | 148 | 379.63 |
+| Battle 2 | 53.78 | 35.40 | 35.42 | 84.78 | 86 | 183.22 |
+| Battle 3 | 73.80 | 35.84 | 35.84 | 85.61 | 107 | 241.86 |
+
+Idle menu CPU time dropped from 62.16 seconds per 100 seconds in build 11 windows 1–2 to 3.83 with 60.11 polls per second. Across the three fights, fresh frames/s changed from 35.78 to 35.65 and intervals over 50 ms per minute rose from 78.59 to 95.47. The threshold includes samples near three display periods. The fights used live input and differed in length. The diagnostic summaries recorded 46,910,331 opportunities across 7,413 logical frames in build 11 and 65,150,650 across 7,804 in build 12. Recheck cadence before changing the loop.
+
+Build 12 stopped on suspension during selection for the fourth fight. The system report recorded RUNNINGBOARD 0xDEAD10CC. Test suspension both in a quiet scene and in party selection, then verify the same host log records reactivation and the same party is still selected.
