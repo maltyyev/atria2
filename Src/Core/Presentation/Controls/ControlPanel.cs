@@ -244,11 +244,11 @@ public sealed class ControlPanel(SpriteFile tiles, BitmapFont font)
         Text(pixels, footerHints, 48, 426, 0xbdf7, 68);
     }
 
-    public static void Text(BitmapFont font, Span<ushort> pixels, string text, int x, int y, ushort color, int max = 72)
+    public static void Text(BitmapFont font, Span<ushort> pixels, string text, int x, int y, ushort color, int max = 72, Span<uint> overlay = default)
     {
         text = UnicodeText.Fit(text, Math.Min(max * font.Advance, 640 - x), font.MeasureText);
-        font.DrawText(text, pixels, 640, 480, 640, x + 1, y + 1, 0);
-        font.DrawText(text, pixels, 640, 480, 640, x, y, color);
+        font.DrawText(text, pixels, 640, 480, 640, x + 1, y + 1, 0, overlay: overlay);
+        font.DrawText(text, pixels, 640, 480, 640, x, y, color, overlay: overlay);
     }
 
     public void Text(Span<ushort> pixels, string text, int x, int y, ushort color, int max = 72) => Text(font, pixels, text, x, y, color, max);

@@ -175,7 +175,15 @@ public sealed class CombatControlOverlay
             return;
         }
 
-        if (!input.Profile.Hints)
+        DrawHints(pixels);
+    }
+
+    internal bool ShowingHints => owner < 0 && input.Profile.Hints;
+
+    /// <summary>Capture the opaque panel and its text together when presenting a painted arena.</summary>
+    internal void DrawHints(Span<ushort> pixels, Span<uint> overlay = default)
+    {
+        if (!ShowingHints)
         {
             return;
         }
@@ -194,17 +202,18 @@ public sealed class CombatControlOverlay
             for (int yy = y - 2; yy < y + 52; yy++)
             {
                 pixels.Slice(yy * 640 + 8, 624).Fill(0x1082);
+                if (!overlay.IsEmpty) overlay.Slice(yy * 640 + 8, 624).Fill(SpriteRaster.ToBgra32(0x1082));
             }
 
-            ControlPanel.Text(font, pixels, basic, 12, y, 0xd69a, 76);
+            ControlPanel.Text(font, pixels, basic, 12, y, 0xd69a, 76, overlay);
             var slots = input.Profile.Players[p].Quick[member].Select((id, q) => input.Hint(p, GameAction.Quick1 + q) + ":" + ShortName(id)).ToArray();
-            ControlPanel.Text(font, pixels, string.Join("  ", slots.Take(2)), 12, y + 17, 0xffe0, 76);
-            ControlPanel.Text(font, pixels, string.Join("  ", slots.Skip(2)), 12, y + 34, 0xffe0, 76);
+            ControlPanel.Text(font, pixels, string.Join("  ", slots.Take(2)), 12, y + 17, 0xffe0, 76, overlay);
+            ControlPanel.Text(font, pixels, string.Join("  ", slots.Skip(2)), 12, y + 34, 0xffe0, 76, overlay);
         }
 
         if (input.Notice.Length > 0)
         {
-            ControlPanel.Text(font, pixels, input.Notice, 20, 380, 0xffe0, 74);
+            ControlPanel.Text(font, pixels, input.Notice, 20, 380, 0xffe0, 74, overlay);
         }
     }
 

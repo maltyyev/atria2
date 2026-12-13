@@ -8,6 +8,16 @@ public sealed class OverlaySurface
     public const int Width = 640;
     public const int Height = 480;
     private readonly uint[] pixels = new uint[Width * Height];
+    private ushort[]? scratch;
+
+    /// <summary>Give legacy UI draw calls a reusable target without writing into the scene they overlay.</summary>
+    public Span<ushort> BeginIsolatedDraw()
+    {
+        Clear();
+        scratch ??= new ushort[Width * Height];
+        Array.Clear(scratch);
+        return scratch;
+    }
 
     /// <summary>Returns a straight-alpha ARGB layer in top-down row order.</summary>
     public Span<uint> Pixels => pixels;

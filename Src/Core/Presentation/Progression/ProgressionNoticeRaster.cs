@@ -12,7 +12,7 @@ public static class ProgressionNoticeRaster
 {
     //424d40 uses the literal "%d LevelUp", small ENG font, palettecc266 thencc228.
     // Draw the current award screen first; this is its exact notice overlay only.
-    public static void Draw(LevelUpNoticeFrame frame, BitmapFont font, Span<ushort> target, int width = 640, int height = 480, int stride = 640)
+    public static void Draw(LevelUpNoticeFrame frame, BitmapFont font, Span<ushort> target, int width = 640, int height = 480, int stride = 640, Span<uint> overlay = default)
     {
         if (frame.Level is < 1 or > 13)
         {
@@ -25,7 +25,7 @@ public static class ProgressionNoticeRaster
         }
 
         string label = GameText.Format("ui.progression.levelUp", ("level", frame.Level));
-        font.DrawText(label, target, width, height, stride, frame.ShadowX, frame.ShadowY, NativeUiPalette.Normal[31]);
-        font.DrawText(label, target, width, height, stride, frame.TextX, frame.TextY, NativeUiPalette.Normal[0]);
+        font.DrawText(label, target, width, height, stride, frame.ShadowX, frame.ShadowY, NativeUiPalette.Normal[31], overlay: overlay);
+        font.DrawText(label, target, width, height, stride, frame.TextX, frame.TextY, NativeUiPalette.Normal[0], overlay: overlay);
     }
 }

@@ -108,9 +108,18 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
         CombatActorImage image = runtime.Actors[leader];
         CombatActorState a = image.State;
         Bar(a, 0, 153, 448, target);
-        if (NecromancerCombatAssets.IsInfo(image.Binding!.Info) && assets.AdditionalHeroFace is { } portrait)
+        var panels = assets.Artwork?.Panels;
+        int party = leader - runtime.Scene.PartyStartIndex;
+        bool extra = NecromancerCombatAssets.IsInfo(image.Binding!.Info) && assets.AdditionalHeroFace is not null;
+        if (panels is not null && (uint)party < (uint)runtime.Scene.HeroCatalog.Count)
         {
-            SpriteRaster.Draw565(portrait, target, 640, 480, 640, 30, 420, SpriteBlend.AlphaPercent);
+            var face = extra ? assets.AdditionalHeroFace! : assets.Faces.Frames[image.Binding.Info.Type];
+            panels.Portrait(target, face, runtime.Scene.HeroCatalog[party].Portrait, 30, extra ? 420 : 425,
+                extra ? SpriteBlend.AlphaPercent : SpriteBlend.Copy, battle: true);
+        }
+        else if (extra)
+        {
+            SpriteRaster.Draw565(assets.AdditionalHeroFace!, target, 640, 480, 640, 30, 420, SpriteBlend.AlphaPercent);
         }
         else
         {
@@ -123,7 +132,11 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
             int item = a.Equipment[i];
             if (item != -1)
             {
-                Sprite(assets.Items, checked(item + 10), equipmentX[i], 411, target);
+                int icon = checked(item + 10);
+                if (panels is not null && (uint)icon < (uint)assets.Items.Frames.Length)
+                    panels.Item(target, assets.Items.Frames[icon], icon, equipmentX[i], 411);
+                else
+                    Sprite(assets.Items, icon, equipmentX[i], 411, target);
             }
         }
 

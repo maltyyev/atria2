@@ -5,6 +5,7 @@ using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
 using Atria.Core.Persistence;
 using Atria.Core.Persistence.Controls;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Combat;
 using Atria.Core.Presentation.Controls;
 using Atria.Core.Presentation.Exploration;
@@ -22,6 +23,8 @@ public sealed partial class GameSession
 {
     private bool battleActive;
     private CombatArtwork? battleArtwork;
+    private OverlaySurface? battleUi;
+    private bool awardingBattleExperience;
     //Development --session-probe only: recover the complete caller path with the ORIGINAL untimed
     //opportunity loop. This is not a selected production modernization cadence or pacing acceptance.
     private void RunPendingBattle()
@@ -177,6 +180,7 @@ public sealed partial class GameSession
         finally
         {
             battleArtwork = null;
+            battleUi = null;
             host.Overlay = null;
             controls.InBattle = false;
             controls.Clear();
@@ -283,10 +287,11 @@ public sealed partial class GameSession
         {
             execution.AdvanceLogicalVisual(nativeTime, false);
             execution.CopyCachedFrame(target);
-        });
+        }) { BattleUi = battleArtwork is null ? null : battleUi ??= new() };
         Exception? awardFailure = null;
         try
         {
+            awardingBattleExperience = true;
             gate.RebaseSchedule();
             new CombatExperienceAward(modal).Run(state, signedAward);
         }
@@ -297,6 +302,7 @@ public sealed partial class GameSession
         }
         finally
         {
+            awardingBattleExperience = false;
             try
             {
                 exclusiveSound.Stop();

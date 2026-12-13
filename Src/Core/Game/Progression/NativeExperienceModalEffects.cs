@@ -3,6 +3,7 @@ using Atria.Core.Contracts.Audio;
 using Atria.Core.Contracts.Host;
 using Atria.Core.Game.Dialogue;
 using Atria.Core.Game.State;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Dialogue;
 using Atria.Core.Presentation.Exploration;
 using Atria.Core.Presentation.Progression;
@@ -106,6 +107,7 @@ public sealed class NativeExperienceModalEffects : IExperienceModalEffects, IDis
     private readonly BitmapFont font;
     private readonly IExperienceNoticeSound noticeSound;
     private readonly ExperienceAllocationRaster raster;
+    internal OverlaySurface? BattleUi { get; init; }
     private readonly ControlBindings bindings;
     private readonly Func<byte, bool> held;
     private readonly DialogueSceneDraw background;
@@ -353,10 +355,12 @@ public sealed class NativeExperienceModalEffects : IExperienceModalEffects, IDis
             background(state, host.FrameBuffer);
         }
 
-        raster.Draw(party, session.Allocation, notice?.Actor ?? session.SelectedMember, session.Mode, state.Globals[80], host.FrameBuffer, heroCatalog: state.HeroCatalog);
+        var target = BattleUi is null ? host.FrameBuffer : BattleUi.BeginIsolatedDraw();
+        Span<uint> overlay = BattleUi is null ? default : BattleUi.Pixels;
+        raster.Draw(party, session.Allocation, notice?.Actor ?? session.SelectedMember, session.Mode, state.Globals[80], target, heroCatalog: state.HeroCatalog, overlay: overlay);
         if (notice is LevelUpNoticeFrame frame)
         {
-            ProgressionNoticeRaster.Draw(frame, font, host.FrameBuffer);
+            ProgressionNoticeRaster.Draw(frame, font, target, overlay: overlay);
         }
     }
 

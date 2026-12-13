@@ -75,9 +75,23 @@ public sealed partial class GameSession
     private bool PresentCustomSceneFrame()
     {
         if (battleArtwork is not null && !blockingControls)
-            return PresentArtwork(battleArtwork.Compose(host.WithOverlay()), CombatArtwork.OutputWidth, CombatArtwork.OutputHeight);
+        {
+            ReadOnlySpan<uint> ui = default;
+            if (awardingBattleExperience && battleUi is not null)
+                ui = battleUi.Pixels;
+            else if (host.Overlay is not null && combatControls is { ShowingHints: true })
+            {
+                battleUi ??= new();
+                combatControls.DrawHints(battleUi.BeginIsolatedDraw(), battleUi.Pixels);
+                ui = battleUi.Pixels;
+            }
+            var world = ui.IsEmpty ? host.WithOverlay() : host.FrameBuffer;
+            return PresentArtwork(battleArtwork.Compose(world, ui), CombatArtwork.OutputWidth, CombatArtwork.OutputHeight);
+        }
         if (PresentMainMenu()) return true;
         if (!CanPresentScene) return false;
+        if (state.Mode == GameMode.Status && !dialogueActive && statusRenderer?.Panels is { } panels)
+            return PresentArtwork(panels.ComposeStatus(host.FrameBuffer), PanelArtwork.OutputWidth, PanelArtwork.OutputHeight);
         if (staticSurface is not null && host.CaptureOverlay && state.Mode is GameMode.Interior or GameMode.Inn or GameMode.Shop or GameMode.Ending)
         {
             staticSurface.Begin(host.OverlayPixels, [], false, 0, portraits);

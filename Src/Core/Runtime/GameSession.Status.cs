@@ -1,5 +1,6 @@
 using Atria.Core.Game.Navigation;
 using Atria.Core.Game.Status;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.Status;
 using Atria.Core.Resources;
@@ -41,7 +42,7 @@ public sealed partial class GameSession
             items,
             displayMessages,
             File.ReadAllBytes(Path.Combine(root, "CHARINTR.DAT"))
-        );
+        ) { Panels = PanelArtwork.Open(root) };
         var journal = QuestJournalCatalog.Parse(File.ReadAllBytes(Path.Combine(root, "DANGEL.DAT")));
         byte[] eventDescriptions = File.ReadAllBytes(Path.Combine(root, "EITEM.DAT"));
         statusBackground = background;

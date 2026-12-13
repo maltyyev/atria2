@@ -4,6 +4,7 @@ using Atria.Core.Contracts.Presentation;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
 using Atria.Core.Game.Status;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Controls;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.UI;
@@ -82,6 +83,7 @@ public sealed class StatusRenderClock
 /// <summary>414c70 static panels plus417f90 root composition, exact native positions.</summary>
 public sealed class StatusMenuRenderer
 {
+    internal PanelArtwork? Panels { get; init; }
     private readonly SpriteFile item, etc, portraits;
     private readonly BitmapFont small, large;
     private readonly ItemCatalog items;
@@ -638,6 +640,7 @@ public sealed class StatusMenuRenderer
             throw new ArgumentException("Status target must be640x480.");
         }
 
+        Panels?.BeginFrame();
         foreach (var op in plan)
         {
             switch (op.Primitive)
@@ -665,8 +668,13 @@ public sealed class StatusMenuRenderer
                     }
 
                     var sprite = sprites.Frames[op.A];
-                    SpriteRaster.Draw565(sprite, target, 640, 480, 640, op.X, op.Y,
-                        sprite.Runs.Any(run => run.Alpha.Length != 0) ? SpriteBlend.AlphaPercent : SpriteBlend.Copy);
+                    var blend = sprite.Runs.Any(run => run.Alpha.Length != 0) ? SpriteBlend.AlphaPercent : SpriteBlend.Copy;
+                    if (Panels is not null && op.Primitive == StatusPrimitive.Portrait)
+                        Panels.Portrait(target, sprite, op.A, op.X, op.Y, blend, battle: false);
+                    else if (Panels is not null && op.Primitive == StatusPrimitive.ItemSprite)
+                        Panels.Item(target, sprite, op.A, op.X, op.Y, blend);
+                    else
+                        SpriteRaster.Draw565(sprite, target, 640, 480, 640, op.X, op.Y, blend);
                     break;
                 case StatusPrimitive.Text:
                     var font = op.Small ? small : large;

@@ -2,6 +2,7 @@ using Atria.Core.Presentation.Artwork;
 using Atria.Core.Game.Dialogue;
 using Atria.Core.Presentation.Combat;
 using Atria.Core.Presentation.Scenes;
+using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.Town;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
@@ -73,6 +74,7 @@ public static class ArtworkPackTests
             Check(runs.Where((run, k) => !run.Colors.SequenceEqual(replacement.Frames[i].Runs[k].Colors)).Any(), $"Item {i}");
         }
         Console.WriteLine($"Validated 158 portraits and {original.Frames.Length} item icons.");
+        VerifyPanelArt(game, ui, replacement);
         using var battles = BinderArchive.Open(Path.Combine(game, "BMP.000"));
         int battleCount = 0;
         foreach (var entry in battles.Entries)
@@ -89,6 +91,37 @@ public static class ArtworkPackTests
             battleCount++;
         }
         Console.WriteLine($"Validated {battleCount} combat backgrounds at far camera bounds.");
+    }
+
+    private static void VerifyPanelArt(string game, string ui, SpriteFile items)
+    {
+        var panels = PanelArtwork.Open(game) ?? throw new InvalidDataException("Missing panel art.");
+        var target = new ushort[640 * 480];
+        for (int first = 0; first < items.Frames.Length; first += 16)
+        {
+            int size = first == 96 ? 192 : 384;
+            var sheet = ArtworkRaster.Load(Path.Combine(ui, "Artwork", "Panels", $"icons{first}.bgra"),
+                first == 96 ? 96 : 384, size, size) ?? throw new InvalidDataException($"Panel sheet {first}");
+            panels.BeginFrame();
+            int count = Math.Min(16, items.Frames.Length - first);
+            for (int i = 0; i < count; i++)
+                panels.Item(target, items.Frames[first + i], first + i, (i % 4) * 32, (i / 4) * 32);
+            var result = panels.ComposeStatus(target);
+            for (int y = 0; y < sheet.Height; y++)
+                Check(result.Slice(y * PanelArtwork.OutputWidth, size).SequenceEqual(sheet.Pixels.AsSpan(y * size, size)),
+                    $"Full resolution panel icons {first}, row {y}");
+            target[0] = (ushort)~target[0];
+            Check(panels.ComposeStatus(target)[0] == SpriteRaster.ToBgra32(target[0]), "A later modal must cover equipment.");
+        }
+        var heroes = Atria.Core.Game.State.HeroCatalog.Default;
+        for (int i = 0; i < heroes.Count; i++)
+        foreach (var (width, height) in new[] { (360, 240), (252, 165) })
+        {
+            int hero = heroes[i].Portrait;
+            var image = ArtworkRaster.Load(Path.Combine(ui, "Artwork", "Panels", $"face{hero}-{width}.bgra"), height, width, width);
+            Check(image is not null && image.Pixels.Any(p => p >> 24 == 255) && image.Pixels.Any(p => p >> 24 == 0),
+                $"Character portrait {hero} at {width}");
+        }
     }
 
     private static void VerifyPortraitTransition(ArtworkSceneAssets art, string ui)

@@ -257,6 +257,13 @@ public static class ProgressionTests
         Check(pixels[131 * 640 + 339] == 0xffee && pixels[131 * 640 + 371] == 0xffee, "Allocated XP bar exactgradient/span.");
         Check(pixels[131 * 640 + 372] == 0xfb8e && pixels[131 * 640 + 406] == 0xfb8e && pixels[131 * 640 + 407] == 0x7bef, "Remaining bar/end-exclusive horizontal raster.");
         Check(pixels[267 * 640 + 147] == 0x000f, "Allocation-mode label highlight origin.");
+        var overlay = new uint[pixels.Length];
+        labels[43] = "12345678901234"u8.ToArray();
+        raster.Draw(state.Heroes, new[] { 250, 0, 0, 0, 0, 0, 0 }, 0, 1, 0, pixels, overlay: overlay);
+        Check(overlay[115 * 640 + 125] == 0x80000000 && overlay[131 * 640 + 339] >> 24 == 255,
+            "XP overlay separates translucent panel from opaque bars.");
+        Check(overlay[267 * 640 + 287] >> 24 == 255 && overlay[267 * 640 + 427] >> 24 == 128,
+            "Long second preset stays clear of the third.");
     }
 
     private static void CheckNewCharacter()

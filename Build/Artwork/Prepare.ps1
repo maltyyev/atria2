@@ -88,4 +88,18 @@ foreach ($battle in Get-ChildItem "$art/Battles/*.png") {
 foreach ($sheet in Get-ChildItem "$art/Items/icons*.png") {
     $size = if ($sheet.BaseName -eq 'icons96') { '64:32' } else { '128:128' }
     Export-Raster $sheet.FullName "$Destination/Items/$($sheet.BaseName).bmp" @('-vf',"scale=$size`:flags=lanczos",'-pix_fmt','bgr24')
+    $panelSize = if ($sheet.BaseName -eq 'icons96') { '192:96' } else { '384:384' }
+    Export-Raster $sheet.FullName "$Destination/Panels/$($sheet.BaseName).bgra" @('-vf',"scale=$panelSize`:flags=lanczos",'-pix_fmt','bgra','-f','rawvideo')
+}
+
+# Dialogue face numbers and character-sheet indices are different. Pack by the latter.
+$faces = @{ roland=1; mist=3; swallow=4; brian=5; emerald=2; tiger=8; eiren_wald=158 }
+foreach ($hero in Get-Content "$project/Src/Core/Resources/Content/Atria2/Heroes.json" -Raw | ConvertFrom-Json) {
+    if (!$faces.ContainsKey($hero.id)) { continue }
+    $source = Get-Item "$art/Portraits/$($faces[$hero.id])-*.png"
+    foreach ($size in '360:240','252:165') {
+        $width = $size.Split(':')[0]
+        $filter = "scale=$size`:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=$size`:(ow-iw)/2:oh-ih:color=black@0"
+        Export-Raster $source.FullName "$Destination/Panels/face$($hero.portrait)-$width.bgra" @('-vf',$filter,'-pix_fmt','bgra','-f','rawvideo')
+    }
 }

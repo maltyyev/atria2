@@ -10,6 +10,7 @@ public sealed class CombatArtwork
     public const int OutputWidth = Width * Scale, OutputHeight = Height * Scale;
     private const int Transparent = -1;
     private readonly ArtworkRaster painting;
+    internal PanelArtwork? Panels { get; private init; }
     private readonly ushort[] underlay = new ushort[Width * WorldHeight];
     private readonly int[] foreground = new int[Width * WorldHeight];
     private readonly uint[] output = new uint[OutputWidth * OutputHeight];
@@ -29,12 +30,13 @@ public sealed class CombatArtwork
         if (id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-'))) return null;
         string path = Path.Combine(root, "..", "interface", "Artwork", "Battles", id + ".bgra");
         var raster = ArtworkRaster.Load(path, 2160, 5760, width * 9 / 2);
-        return raster is null ? null : new(raster);
+        return raster is null ? null : new(raster) { Panels = PanelArtwork.Open(root) };
     }
 
     /// <summary>Use the same camera origin for legacy blend operations and final HD sampling.</summary>
     public void DrawBackdrop(Span<ushort> target, int x, int y)
     {
+        Panels?.BeginFrame();
         left = Math.Clamp(x * 9 / 2, 0, painting.Width - Width * 9 / 2);
         top = y * 9 / 2;
         for (int row = 0; row < WorldHeight; row++)
@@ -50,7 +52,7 @@ public sealed class CombatArtwork
     }
 
     /// <summary>Resolve transparency by comparison to the sampled background before scaling changed edges.</summary>
-    public ReadOnlySpan<uint> Compose(ReadOnlySpan<ushort> completed)
+    public ReadOnlySpan<uint> Compose(ReadOnlySpan<ushort> completed, ReadOnlySpan<uint> ui = default)
     {
         for (int i = 0; i < foreground.Length; i++)
             foreground[i] = completed[i] == underlay[i] ? Transparent : completed[i];
@@ -97,6 +99,9 @@ public sealed class CombatArtwork
             Put(dst + 1, (d == h && e != j) || (h == f && e != g) ? h : e);
             Put(dst + 2, h == f ? f : e);
         }
+        Panels?.Composite(completed, output);
+        // Keep the font grid and translucent panels independent of Scale3x and the sampled underlay.
+        if (!ui.IsEmpty) OverlaySurface.CompositeCenteredUi(output, OutputWidth, OutputHeight, ui);
         return output;
     }
 
