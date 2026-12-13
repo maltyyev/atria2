@@ -1,5 +1,6 @@
 using System.Globalization;
 using Atria.Core.Contracts.Presentation;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
@@ -87,7 +88,7 @@ public static class UnicodeText
         }
     }
 
-    public static void Draw(TextMask mask, Span<ushort> target, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null, ReadOnlySpan<ushort> palette = default, int phase = 0)
+    public static void Draw(TextMask mask, Span<ushort> target, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null, ReadOnlySpan<ushort> palette = default, int phase = 0, Span<uint> overlay = default)
     {
         if (width < 0 || height < 0 || stride < width || (long)stride * height > target.Length)
         {
@@ -120,6 +121,7 @@ public static class UnicodeText
                 {
                     ref ushort pixel = ref target[destinationY * stride + destinationX];
                     pixel = Blend(foreground, pixel, alpha);
+                    if (!overlay.IsEmpty) OverlaySurface.Blend565(overlay, destinationY * stride + destinationX, foreground, alpha);
                 }
             }
         }

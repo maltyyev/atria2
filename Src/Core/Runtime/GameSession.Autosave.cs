@@ -3,6 +3,7 @@ using Atria.Core.Game;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.Script;
 using Atria.Core.Persistence;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Persistence;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Localization;
@@ -67,7 +68,7 @@ public sealed partial class GameSession
         }
     }
 
-    private void DrawAutosaveFailure(Span<ushort> target)
+    private void DrawAutosaveFailure(Span<ushort> target, Span<uint> overlay = default)
     {
         if (autosaveFailure.Length == 0)
         {
@@ -77,10 +78,12 @@ public sealed partial class GameSession
         for (int y = 453; y < 474; y++)
         {
             target.Slice(y * 640 + 176, 288).Clear();
+            if (!overlay.IsEmpty)
+                for (int x = 176; x < 464; x++) OverlaySurface.Blend565(overlay, y * 640 + x, 0, 255);
         }
 
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        smallFont.DrawText(autosaveFailure, target, 640, 480, 640, 184, 456, 0xffff);
+        smallFont.DrawText(autosaveFailure, target, 640, 480, 640, 184, 456, 0xffff, overlay: overlay);
     }
 
     private void BeforeScenarioCall(ScriptCall call)

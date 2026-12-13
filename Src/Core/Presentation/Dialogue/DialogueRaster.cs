@@ -1,6 +1,7 @@
 using Atria.Core.Contracts.Presentation;
 using Atria.Core.Game.Dialogue;
 using Atria.Core.Game.Progression;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.UI;
 using Atria.Core.Resources;
@@ -21,7 +22,8 @@ public static class DialogueRaster
         int width = 640,
         int height = 480,
         int stride = 640,
-        int textPhase = 0
+        int textPhase = 0,
+        Span<uint> overlay = default
     )
     {
         if (stride < width || (long)stride * height > target.Length || width < 0 || height < 0)
@@ -52,7 +54,8 @@ public static class DialogueRaster
                 request.Placement == 0 ? inset : width - inset - face.Width,
                 480 - face.Height + frame.OpeningOffset,
                 blend: alpha ? SpriteBlend.AlphaPercent : SpriteBlend.Copy,
-                mirrored: request.Placement == 0
+                mirrored: request.Placement == 0,
+                overlay: overlay
             );
         }
 
@@ -63,10 +66,11 @@ public static class DialogueRaster
             {
                 int p = row * stride + column;
                 target[p] = (ushort)((target[p] & 0xe79c) >> 2);
+                if (!overlay.IsEmpty) OverlaySurface.Blend565(overlay, p, 0, 191);
             }
         }
 
-        UiRaster.DrawPanel(tiles, x, y, 13, 1, target, width, height, stride, true);
+        UiRaster.DrawPanel(tiles, x, y, 13, 1, target, width, height, stride, true, overlay);
         if (!frame.TextVisible)
         {
             return;
@@ -80,7 +84,7 @@ public static class DialogueRaster
                 continue;
             }
 
-            smallFont.DrawText(request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), target, width, height, stride, x + 25, y + 18 + row * 16, 0);
+            smallFont.DrawText(request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), target, width, height, stride, x + 25, y + 18 + row * 16, 0, overlay: overlay);
         }
 
         for (int row = 0; row < 4; row++)
@@ -93,22 +97,22 @@ public static class DialogueRaster
 
             if (request.IsQuestion && (request.ChoiceByRow is { } choices ? choices[line] == choices[frame.SelectedLine] : row == frame.SelectedLine))
             {
-                UiRaster.DrawStyledText(smallFont, request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), NativeUiPalette.Dialogue, textPhase, target, width, height, stride, x + 24, y + 17 + row * 16);
+                UiRaster.DrawStyledText(smallFont, request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), NativeUiPalette.Dialogue, textPhase, target, width, height, stride, x + 24, y + 17 + row * 16, overlay: overlay);
             }
             else
             {
-                smallFont.DrawText(request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), target, width, height, stride, x + 24, y + 17 + row * 16, 0xffff);
+                smallFont.DrawText(request.DisplayLines is { } display ? display[line] : GameText.Decode(request.Lines[line].Span), target, width, height, stride, x + 24, y + 17 + row * 16, 0xffff, overlay: overlay);
             }
         }
 
         if (request.IsQuestion)
         {
-            SpriteRaster.Draw565(tiles.Frames[13], target, width, height, stride, x + 30 + frame.ArrowXOffset, 385 + (frame.SelectedLine - frame.FirstLine) * 16 + frame.ArrowYOffset);
+            SpriteRaster.Draw565(tiles.Frames[13], target, width, height, stride, x + 30 + frame.ArrowXOffset, 385 + (frame.SelectedLine - frame.FirstLine) * 16 + frame.ArrowYOffset, overlay: overlay);
         }
         else
         {
-            SpriteRaster.Draw565(tiles.Frames[19], target, width, height, stride, x + 444, 446 - frame.ArrowYOffset, SpriteBlend.HalfType3);
-            SpriteRaster.Draw565(tiles.Frames[19], target, width, height, stride, x + 444, 448 - frame.ArrowYOffset);
+            SpriteRaster.Draw565(tiles.Frames[19], target, width, height, stride, x + 444, 446 - frame.ArrowYOffset, SpriteBlend.HalfType3, overlay: overlay);
+            SpriteRaster.Draw565(tiles.Frames[19], target, width, height, stride, x + 444, 448 - frame.ArrowYOffset, overlay: overlay);
         }
     }
 }

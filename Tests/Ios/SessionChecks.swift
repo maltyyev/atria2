@@ -49,6 +49,18 @@ func testStart(_ resources: UnsafePointer<CChar>?, _ storage: UnsafePointer<CCha
             contentWidth: 2560, contentHeight: 1440).cgRect
         precondition(abs(fittedMenu.width - 698.6666666667) < 0.001 && fittedMenu.minX > 76,
             "The main-menu aspect-fit viewport changed unexpectedly.")
+        let safeUiViewport = TouchControlGeometry.controlsViewport(in: fittedMenu)
+        precondition(safeUiViewport == fittedGameplay,
+            "Wide artwork must reserve the same centered 4:3 UI bounds as the legacy scene.")
+        let hdNavigation = TouchControlGeometry.overlayLayout(viewport: safeUiViewport,
+            screenBounds: CGRect(x: 0, y: 0, width: 852, height: 393),
+            safeArea: CGRect(x: 21, y: 0, width: 772, height: 393), overlayKind: .navigation,
+            showLanguageButton: false, languageSize: .zero)
+        precondition(hdNavigation.directionPad != nil && hdNavigation.navigationButtons != nil,
+            "HD town art must keep touch navigation controls in decorative side space.")
+        precondition(!hdNavigation.directionPad!.intersects(safeUiViewport) &&
+                     !hdNavigation.navigationButtons!.intersects(safeUiViewport),
+            "HD touch controls may not cover the protected native UI rectangle.")
         let safeAreas = [
             CGRect(x: 59, y: 0, width: 772, height: 393),
             CGRect(x: 21, y: 0, width: 772, height: 393),

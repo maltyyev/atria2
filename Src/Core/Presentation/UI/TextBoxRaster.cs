@@ -18,7 +18,7 @@ public static class TextBoxRaster
     }
 
     public static void Draw(BitmapFont font, string text, Span<ushort> target, int width, int height, int stride,
-        RasterClip box, ushort color, ReadOnlySpan<ushort> palette = default, int phase = 0, bool wrap = false, bool centered = false)
+        RasterClip box, ushort color, ReadOnlySpan<ushort> palette = default, int phase = 0, bool wrap = false, bool centered = false, Span<uint> overlay = default)
     {
         int availableWidth = box.RightExclusive - box.Left, availableHeight = box.BottomExclusive - box.Top;
         var lines = Layout(text, font, availableWidth, availableHeight, wrap);
@@ -29,11 +29,11 @@ public static class TextBoxRaster
             int y = box.Top + line * font.Height;
             if (palette.IsEmpty)
             {
-                font.DrawText(lines[line], target, width, height, stride, x, y, color, box);
+                font.DrawText(lines[line], target, width, height, stride, x, y, color, box, overlay);
             }
             else
             {
-                UiRaster.DrawStyledText(font, lines[line], palette, phase, target, width, height, stride, x, y, box);
+                UiRaster.DrawStyledText(font, lines[line], palette, phase, target, width, height, stride, x, y, box, overlay);
             }
         }
     }

@@ -1,4 +1,5 @@
 using Atria.Core.Game.State;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Game.Town;
 using Atria.Core.Presentation.Scenes;
 using Atria.Core.Presentation.Sprites;
@@ -8,7 +9,7 @@ using Atria.Core.Resources.Localization;
 
 namespace Atria.Core.Presentation.Town;
 
-public delegate void TownLeaveRenderer(TownFrame frame, Span<ushort> target);
+public delegate void TownLeaveRenderer(TownFrame frame, Span<ushort> target, Span<uint> overlay);
 public static class TownComposer
 {
     public static void Draw(
@@ -20,7 +21,9 @@ public static class TownComposer
         AnimationFile effectAnimation,
         SpriteFile effectSprites,
         Span<ushort> target,
-        TownLeaveRenderer? leaveRenderer = null
+        TownLeaveRenderer? leaveRenderer = null,
+        Span<uint> overlay = default,
+        bool artworkBackground = false
     )
     {
         if (target.Length != 640 * 480 || assets.Background565.Length != target.Length)
@@ -33,18 +36,18 @@ public static class TownComposer
             throw new NotSupportedException("Town leave confirmation needs a recovered renderer.");
         }
 
-        assets.Background565.CopyTo(target);
-        if (frame.DrawObjects)
+        if (artworkBackground) target.Clear(); else assets.Background565.CopyTo(target);
+        if (frame.DrawObjects && !artworkBackground)
         {
             SodScenePresentation.DrawSelected(assets.Scene, assets.Objects ?? throw new InvalidDataException("Missing town objects."), frame.Selection, target, 640, 480, 640);
         }
 
-        if (frame.DrawEffects)
+        if (frame.DrawEffects && !artworkBackground)
         {
-            TownEffectCatalog.Draw565(townId, effectAnimation, effectSprites, frame.EffectFrames, target, 640, 480, 640);
+            TownEffectCatalog.Draw565(townId, effectAnimation, effectSprites, frame.EffectFrames, target, 640, 480, 640, overlay: overlay);
         }
 
-        if (frame.DrawLabel)
+        if (frame.DrawLabel && !artworkBackground)
         {
             string? key = ResourceLabelKeys.Scene(assets.ResourceId, frame.Selection);
             string label = key is null ? GameText.Decode(assets.Scene.GetObject(frame.Selection).GetString(4).Span) : GameText.Get(key);
@@ -53,7 +56,7 @@ public static class TownComposer
 
         if (frame.LeaveConfirmation)
         {
-            leaveRenderer!(frame, target);
+            leaveRenderer!(frame, target, overlay);
         }
     }
 }

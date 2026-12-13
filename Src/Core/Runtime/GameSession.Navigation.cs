@@ -4,6 +4,8 @@ using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
 using Atria.Core.Game.Town;
 using Atria.Core.Persistence;
+using Atria.Core.Presentation.Artwork;
+using Atria.Core.Presentation.Scenes;
 using Atria.Core.Presentation.Town;
 using Atria.Core.Resources;
 
@@ -113,10 +115,39 @@ public sealed partial class GameSession
     {
         var selected = location ?? throw new InvalidOperationException("No current town reference.");
         townAssets = prepared;
+        SetTownArtwork(prepared, selected.SceneIndex);
         town.Initialize(townAssets.Scene, townAssets.Objects, selected.SceneIndex, selected.SceneMember,
             TownCatalog.Name(messages, selected.SceneIndex), TownCatalog.Get(selected.SceneIndex).MusicTrack, HandleTown);
         if (arrival)
             town.QueueArrival(HandleTown);
+    }
+
+    private void SetTownArtwork(TownSceneAssets? prepared, int townId)
+    {
+        townArtworkTick = 0;
+        presentedTownFrame = null;
+        string interfaceRoot = Path.Combine(hostServices.InterfaceRoot, "interface");
+        townArtwork = prepared is null ? null : ArtworkSceneAssets.LoadOptional(interfaceRoot, prepared.ResourceId, Console.WriteLine);
+        if (townArtwork is not null && !TownArtworkLayout.IsAnimationCompatible(townArtwork.Manifest, townId, out string animationError))
+        {
+            Console.WriteLine($"Town artwork '{prepared!.ResourceId}' has incompatible animation bindings; using the original scene: {animationError}");
+            townArtwork = null;
+        }
+        townArtworkLayout = townArtwork is null ? null : TownArtworkLayout.LoadOptional(
+            interfaceRoot, prepared!.ResourceId,
+            townArtwork.Manifest.Width, townArtwork.Manifest.Height, Console.WriteLine);
+        if (townArtworkLayout is not null && prepared is not null)
+        {
+            int selectable = SodScenePresentation.SelectableCount(prepared.Scene);
+            if (townArtworkLayout.Manifest.Objects.Length != selectable
+                || townArtworkLayout.Manifest.Objects.Any(item => item.Index >= selectable))
+            {
+                Console.WriteLine($"Town artwork layout '{prepared.ResourceId}' does not match its selectable objects; using the original scene.");
+                townArtworkLayout = null;
+            }
+        }
+        if (townArtworkLayout is null) townArtwork = null;
+        townArtworkBuffer = townArtwork is null ? null : new(townArtwork);
     }
 
     private void ShowTermination(int mode)

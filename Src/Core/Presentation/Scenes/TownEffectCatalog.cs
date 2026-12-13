@@ -20,7 +20,8 @@ public static class TownEffectCatalog
         int width,
         int height,
         int stride,
-        RasterClip? clip = null
+        RasterClip? clip = null,
+        Span<uint> overlay = default
     )
     {
         if ((uint)town >= 52)
@@ -46,7 +47,7 @@ public static class TownEffectCatalog
                 throw new InvalidDataException("Town effect cursor is out of range.");
             }
 
-            AnimationRaster.Draw565(animation, sprites, effect.Sequence, frame, target, width, height, stride, effect.X, effect.Y, effect.Blend, clip);
+            AnimationRaster.Draw565(animation, sprites, effect.Sequence, frame, target, width, height, stride, effect.X, effect.Y, effect.Blend, clip, overlay);
         }
     }
 

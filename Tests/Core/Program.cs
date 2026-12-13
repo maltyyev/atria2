@@ -16,6 +16,7 @@ public static class CoreProbeChecks
 {
     public static void Run()
     {
+        Console.WriteLine(Tests.Core.Presentation.ArtworkSceneAssetsTests.Run());
         InputEdges();
         Console.WriteLine(GamepadRearmTests.Run());
         MenuRowActions();

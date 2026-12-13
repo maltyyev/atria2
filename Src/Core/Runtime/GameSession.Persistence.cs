@@ -376,6 +376,7 @@ public sealed partial class GameSession
         actions.CloseAll();
         dialogue.RestoreRuntime(saved.Dialogue);
         townAssets = next.TownAssets;
+        SetTownArtwork(townAssets, next.Town.TownId);
         town.RestoreRuntime(next.Town, townAssets?.Scene, townAssets?.Objects);
         interiorAssets = next.InteriorAssets;
         trade = null;

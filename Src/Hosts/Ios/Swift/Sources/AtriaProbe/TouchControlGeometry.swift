@@ -64,6 +64,15 @@ enum TouchControlMetrics {
 
 /// Converts UIKit touch positions to raw signed axes without applying game thresholds.
 enum TouchControlGeometry {
+    /// Reserves the native 4:3 UI region when the scene artwork uses a wider drawable.
+    static func controlsViewport(in artworkViewport: CGRect) -> CGRect {
+        guard artworkViewport.width > 0, artworkViewport.height > 0 else { return .zero }
+        let width = min(artworkViewport.width, artworkViewport.height * 4 / 3)
+        let height = width * 3 / 4
+        return CGRect(x: artworkViewport.midX - width / 2, y: artworkViewport.midY - height / 2,
+            width: width, height: height)
+    }
+
     static func visibleActionButtons(for mode: TouchOverlayMode) -> TouchOverlayActionButtons {
         switch mode {
         case .none: []

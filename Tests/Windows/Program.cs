@@ -6,6 +6,18 @@ using Atria.Platforms.Windows.Win32;
 UnicodeText.UseRasterizer(new DirectWriteRasterizer());
 Tests.Windows.WindowsSessionProbeHost.VerifyLifetimeContract();
 
+if (args.Length == 2 && args[1] == "--town-layout")
+{
+    Console.WriteLine(Tests.Windows.Artwork.TownArtworkTests.VerifyEntrances(args[0], Path.Combine(AppContext.BaseDirectory, "assets", "interface")));
+    return;
+}
+
+if (args.Length == 2 && args[1] == "--town-artwork")
+{
+    Console.WriteLine(Tests.Windows.Artwork.TownArtworkTests.Run(Path.Combine(AppContext.BaseDirectory, "assets", "interface")));
+    return;
+}
+
 if (args.Length == 2 && args[1] == "--dialogue")
 {
     Console.WriteLine(Tests.Windows.Dialogue.DialogueTests.Run(args[0]));
@@ -482,6 +494,9 @@ Console.WriteLine(Tests.Core.Credits.CreditsTests.Run(args[0]));
 Console.WriteLine(Tests.Core.Termination.TerminationTests.Run(args[0]));
 Console.WriteLine(Tests.Core.World.WorldTests.Run(args[0]));
 Console.WriteLine(Tests.Core.Town.TownTests.Run(args[0]));
+string interfaceRoot = Path.Combine(AppContext.BaseDirectory, "assets", "interface");
+Console.WriteLine(Tests.Windows.Artwork.TownArtworkTests.VerifyEntrances(args[0], interfaceRoot));
+Console.WriteLine(Tests.Windows.Artwork.TownArtworkTests.Run(interfaceRoot));
 Console.WriteLine(Tests.Core.Audio.PcmChunkTests.Run());
 Console.WriteLine(Tests.Windows.Video.VideoTests.Run(args[0]));
 Console.WriteLine(Tests.Windows.Audio.PcmChunkProbeTests.RunMutedProbe());

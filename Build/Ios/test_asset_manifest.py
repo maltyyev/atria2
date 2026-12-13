@@ -69,14 +69,15 @@ with TemporaryDirectory(dir=Path(__file__).resolve().parent) as temporary:
     explicit = game / 'core.dat'
     explicit.write_bytes(b'core')
     (interface / 'face.bmp').write_bytes(b'bmp')
+    (interface / 'scene.json').write_text('{}', encoding='utf-8')
     props = ET.fromstring('''<Project><ItemGroup>
       <GameResource Include="$(MSBuildThisFileDirectory)Game/core.dat" />
-      <InterfaceResource Include="$(MSBuildThisFileDirectory)Interface/**/*.bmp" />
+      <InterfaceResource Include="$(MSBuildThisFileDirectory)Interface/**/*.bmp;$(MSBuildThisFileDirectory)Interface/**/*.json" />
     </ItemGroup></Project>''')
 
     assert listed_files(props, assets, 'GameResource') == [explicit]
     globbed = listed_files(props, assets, 'InterfaceResource')
-    assert [path.relative_to(assets / 'Interface').as_posix() for path in globbed] == ['nested/face.bmp']
+    assert [path.relative_to(assets / 'Interface').as_posix() for path in globbed] == ['nested/face.bmp', 'nested/scene.json']
     verify_exact_inventory(game, [explicit], 'GameResource')
 
     explicit.unlink()

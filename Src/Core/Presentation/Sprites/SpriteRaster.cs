@@ -1,4 +1,5 @@
 using Atria.Core.Game.Progression;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 namespace Atria.Core.Presentation.Sprites;
@@ -28,7 +29,8 @@ public static class SpriteRaster
         SpriteBlend blend = SpriteBlend.Copy,
         bool mirrored = false,
         RasterClip? clip = null,
-        bool preserveLegacyClipping = false
+        bool preserveLegacyClipping = false,
+        Span<uint> overlay = default
     )
     {
         if (width < 0 || height < 0 || stride < width || (long)stride * height > destination.Length)
@@ -86,6 +88,19 @@ public static class SpriteRaster
 
                 int target = (int)row * stride + (int)column;
                 ushort source = run.Colors[i], old = destination[target];
+                if (!overlay.IsEmpty)
+                {
+                    byte opacity = blend switch
+                    {
+                        SpriteBlend.Copy => 255,
+                        SpriteBlend.HalfType3 when run.Opcode == 0 => 255,
+                        SpriteBlend.HalfType3 or SpriteBlend.HalfAll or SpriteBlend.ComponentAverageAll => 128,
+                        SpriteBlend.AlphaPercent when run.Opcode == 0 => 255,
+                        SpriteBlend.AlphaPercent when paired => (byte)(run.Alpha[i] * 255 / 100),
+                        _ => throw new InvalidOperationException("Missing per-pixel alpha.")
+                    };
+                    OverlaySurface.Blend565(overlay, target, source, opacity);
+                }
                 destination[target] = blend switch
                 {
                     SpriteBlend.Copy => source,
@@ -97,6 +112,29 @@ public static class SpriteRaster
                     SpriteBlend.AlphaPercent => throw new InvalidOperationException("Missing per-pixel alpha."),
                     _ => throw new ArgumentOutOfRangeException(nameof(blend))
                 };
+            }
+        }
+    }
+
+    /// <summary>Draws opaque recovered sprite runs directly onto an ARGB artwork surface.</summary>
+    public static void DrawBgra32(SpriteFrame frame, Span<uint> destination, int width, int height, int stride, int x, int y, int scale = 1)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(scale, 1);
+        if (width < 0 || height < 0 || stride < width || (long)stride * height > destination.Length)
+            throw new ArgumentException("Invalid ARGB artwork destination.");
+        foreach (SpriteRun run in frame.Runs)
+        {
+            for (int row = 0; row < scale; row++)
+            {
+                long targetY = y + (long)run.Y * scale + row;
+                if ((ulong)targetY >= (uint)height) continue;
+                for (int i = 0; i < run.Colors.Length; i++)
+                {
+                    long targetX = x + ((long)run.X + i) * scale;
+                    int left = (int)Math.Clamp(targetX, 0, width);
+                    int right = (int)Math.Clamp(targetX + scale, 0, width);
+                    destination.Slice((int)targetY * stride + left, right - left).Fill(ToBgra32(run.Colors[i]));
+                }
             }
         }
     }

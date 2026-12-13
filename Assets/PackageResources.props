@@ -63,7 +63,7 @@
       $(MSBuildThisFileDirectory)Music/Track26.wav;
       $(MSBuildThisFileDirectory)Music/Track27.wav;
       $(MSBuildThisFileDirectory)Music/Track28.wav" />
-    <InterfaceResource Include="$(MSBuildThisFileDirectory)Interface/**/*.bmp;$(MSBuildThisFileDirectory)Interface/**/*.spr" />
+    <InterfaceResource Include="$(MSBuildThisFileDirectory)Interface/**/*.bmp;$(MSBuildThisFileDirectory)Interface/**/*.spr;$(MSBuildThisFileDirectory)Interface/**/*.json" />
     <LocalizationResource Include="$(MSBuildThisFileDirectory)Localization/**/*.json" />
   </ItemGroup>
 

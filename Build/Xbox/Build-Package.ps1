@@ -124,7 +124,7 @@ try {
     }
 
     foreach ($category in @('Interface', 'Localization')) {
-        $extensions = if ($category -eq 'Interface') { @('.bmp', '.spr') } else { @('.json') }
+        $extensions = if ($category -eq 'Interface') { @('.bmp', '.spr', '.json') } else { @('.json') }
         $sourceFiles = @(Get-ChildItem -LiteralPath (Join-Path $assetsSource $category) -File -Recurse |
             Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() } | ForEach-Object { $_.FullName })
         if ($sourceFiles.Count -eq 0) { throw "The package inventory has no $category resources." }

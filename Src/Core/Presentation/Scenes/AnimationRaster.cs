@@ -19,7 +19,8 @@ public static class AnimationRaster
         int x,
         int y,
         SpriteBlend blend,
-        RasterClip? clip = null
+        RasterClip? clip = null,
+        Span<uint> overlay = default
     )
     {
         if ((uint)sequenceIndex >= (uint)animation.Sequences.Length)
@@ -48,7 +49,8 @@ public static class AnimationRaster
             checked(x + frame.OffsetX),
             checked(y + frame.OffsetY),
             blend,
-            clip: clip
+            clip: clip,
+            overlay: overlay
         );
     }
 }

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "resourceId": "01MERCEN",
+  "objects": [
+    { "index": 0, "x": 1486, "y": 980, "width": 276, "height": 232, "labelX": 1640, "labelY": 1008 },
+    { "index": 1, "x": 1865, "y": 978, "width": 253, "height": 167, "labelX": 1970, "labelY": 980 },
+    { "index": 2, "x": 2270, "y": 923, "width": 239, "height": 145, "labelX": 2320, "labelY": 933 },
+    { "index": 3, "x": 2532, "y": 1027, "width": 242, "height": 202, "labelX": 2603, "labelY": 1048 }
+  ]
+}

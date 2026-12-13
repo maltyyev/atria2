@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using Atria.Core.Contracts.Presentation;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.UI;
 using Atria.Core.Resources;
@@ -72,7 +73,8 @@ public sealed class WorldHudRenderer
         Span<ushort> target,
         bool modal = false,
         int townAnchorY = 400,
-        bool dungeonHudEnabled = false
+        bool dungeonHudEnabled = false,
+        Span<uint> overlay = default
     )
     {
         if (target.Length != 640 * 480)
@@ -92,18 +94,21 @@ public sealed class WorldHudRenderer
         }
 
         string name = areaName.Trim().ToUpperInvariant();
-        TextBoxRaster.Draw(font, name, target, 640, 480, 640, new(182, y + 8, 462, y + 24), 0, centered: true);
-        TextBoxRaster.Draw(font, name, target, 640, 480, 640, new(180, y + 7, 460, y + 23), 0xffff, NativeUiPalette.Normal, centered: true);
+        for (int row = 0; row < 60 && y + row < 480; row++)
+            if (!overlay.IsEmpty)
+                for (int column = 0; column < 640; column++) OverlaySurface.Blend565(overlay, (y + row) * 640 + column, panel[row * 640 + column], 255);
+        TextBoxRaster.Draw(font, name, target, 640, 480, 640, new(182, y + 8, 462, y + 24), 0, centered: true, overlay: overlay);
+        TextBoxRaster.Draw(font, name, target, 640, 480, 640, new(180, y + 7, 460, y + 23), 0xffff, NativeUiPalette.Normal, centered: true, overlay: overlay);
 
-        Icon(1, 40, y + 8, target);
-        Number(state.ResourceCounterDc88, 90, y + 9, 92, y + 10, target);
-        Icon(2, 39, y + 35, target);
-        Number(state.Money, 90, y + 34, 92, y + 35, target);
-        Icon(4, 500, y + 9, target);
-        Number(state.Score, 550, y + 10, 552, y + 11, target);
-        Icon(3, 500, y + 32, target);
-        Number(state.ResourceCounterFc9a, 550, y + 33, 552, y + 34, target);
-        Icon(0, 240, y + 37, target);
+        Icon(1, 40, y + 8, target, overlay);
+        Number(state.ResourceCounterDc88, 90, y + 9, 92, y + 10, target, overlay);
+        Icon(2, 39, y + 35, target, overlay);
+        Number(state.Money, 90, y + 34, 92, y + 35, target, overlay);
+        Icon(4, 500, y + 9, target, overlay);
+        Number(state.Score, 550, y + 10, 552, y + 11, target, overlay);
+        Icon(3, 500, y + 32, target, overlay);
+        Number(state.ResourceCounterFc9a, 550, y + 33, 552, y + 34, target, overlay);
+        Icon(0, 240, y + 37, target, overlay);
         Span<byte> date = stackalloc byte[40];
         int count = 0;
         Utf8Formatter.TryFormat(state.Year, date, out int length);
@@ -114,11 +119,11 @@ public sealed class WorldHudRenderer
         date[count++] = (byte)'.';
         Utf8Formatter.TryFormat(state.Day, date[count..], out length);
         count += length;
-        Styled(date[..count], 290, y + 38, 292, y + 39, NativeUiPalette.Normal, target);
-        if (!modal && state.Mode is 300 or 310) DrawActiveQuest(state, target);
+        Styled(date[..count], 290, y + 38, 292, y + 39, NativeUiPalette.Normal, target, overlay);
+        if (!modal && state.Mode is 300 or 310) DrawActiveQuest(state, target, overlay);
     }
 
-    public static void DrawActiveQuest(GameState state, Span<ushort> target)
+    public static void DrawActiveQuest(GameState state, Span<ushort> target, Span<uint> overlay = default)
     {
         if (state.Journal.ActiveQuest(state) is not { } id) return;
         const int left = 20, top = 64, availableWidth = 600;
@@ -127,25 +132,25 @@ public sealed class WorldHudRenderer
         string text = GameText.Format("ui.quests.activeHud", ("title", title));
         text = UnicodeText.Fit(text, availableWidth, value => UnicodeText.Layout(value, 12, bold: true).Width);
         var mask = UnicodeText.Layout(text, 12, bold: true);
-        UnicodeText.Draw(mask, target, 640, 480, 640, left - 1, top, 0);
-        UnicodeText.Draw(mask, target, 640, 480, 640, left + 1, top, 0);
-        UnicodeText.Draw(mask, target, 640, 480, 640, left, top - 1, 0);
-        UnicodeText.Draw(mask, target, 640, 480, 640, left, top + 1, 0);
-        UnicodeText.Draw(mask, target, 640, 480, 640, left, top, parchment);
+        UnicodeText.Draw(mask, target, 640, 480, 640, left - 1, top, 0, overlay: overlay);
+        UnicodeText.Draw(mask, target, 640, 480, 640, left + 1, top, 0, overlay: overlay);
+        UnicodeText.Draw(mask, target, 640, 480, 640, left, top - 1, 0, overlay: overlay);
+        UnicodeText.Draw(mask, target, 640, 480, 640, left, top + 1, 0, overlay: overlay);
+        UnicodeText.Draw(mask, target, 640, 480, 640, left, top, parchment, overlay: overlay);
     }
 
-    private void Number(int value, int x, int y, int shadowX, int shadowY, Span<ushort> target)
+    private void Number(int value, int x, int y, int shadowX, int shadowY, Span<ushort> target, Span<uint> overlay)
     {
         Span<byte> bytes = stackalloc byte[12];
         Utf8Formatter.TryFormat(value, bytes, out int count);
-        Styled(bytes[..count], x, y, shadowX, shadowY, NumberPalette, target);
+        Styled(bytes[..count], x, y, shadowX, shadowY, NumberPalette, target, overlay);
     }
 
-    private void Styled(ReadOnlySpan<byte> text, int x, int y, int shadowX, int shadowY, ReadOnlySpan<ushort> palette, Span<ushort> target)
+    private void Styled(ReadOnlySpan<byte> text, int x, int y, int shadowX, int shadowY, ReadOnlySpan<ushort> palette, Span<ushort> target, Span<uint> overlay)
     {
-        font.DrawText(text, target, 640, 480, 640, shadowX, shadowY, 0);
-        UiRaster.DrawStyledText(font, text, palette, 0, target, 640, 480, 640, x, y);
+        font.DrawText(text, target, 640, 480, 640, shadowX, shadowY, 0, overlay: overlay);
+        UiRaster.DrawStyledText(font, text, palette, 0, target, 640, 480, 640, x, y, overlay: overlay);
     }
 
-    private void Icon(int frame, int x, int y, Span<ushort> target) => SpriteRaster.Draw565(icons.Frames[frame], target, 640, 480, 640, x, y);
+    private void Icon(int frame, int x, int y, Span<ushort> target, Span<uint> overlay) => SpriteRaster.Draw565(icons.Frames[frame], target, 640, 480, 640, x, y, overlay: overlay);
 }

@@ -1,6 +1,7 @@
 using System.Text;
 using Atria.Core.Contracts.Presentation;
 using Atria.Core.Presentation.Sprites;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.UI;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Localization;
@@ -51,14 +52,14 @@ public sealed class BitmapFont
 
     public int MeasureText(string text) => TryLegacy(text, out var encoded) ? encoded.Length * Advance : UnicodeText.Layout(text, Height * UnicodeEmToLegacyLineHeight).Advance;
 
-    public int DrawText(string text, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null)
+    public int DrawText(string text, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null, Span<uint> overlay = default)
     {
         if (TryLegacy(text, out var encoded))
         {
-            return DrawText(encoded, destination, width, height, stride, x, y, color, clip);
+            return DrawText(encoded, destination, width, height, stride, x, y, color, clip, overlay);
         }
         var mask = UnicodeText.Layout(text, Height * UnicodeEmToLegacyLineHeight);
-        UnicodeText.Draw(mask, destination, width, height, stride, x, y, color, clip);
+        UnicodeText.Draw(mask, destination, width, height, stride, x, y, color, clip, overlay: overlay);
         return mask.Advance;
     }
 
@@ -88,10 +89,10 @@ public sealed class BitmapFont
         }
     }
     // 0x43d130 and0x43d1c0: row-major, left byte first, bit7 leftmost, zero bits transparent.
-    public void DrawGlyph(byte character, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null) => DrawBits(GetGlyph(character), Width, Height, destination, width, height, stride, x, y, color, clip);
+    public void DrawGlyph(byte character, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null, Span<uint> overlay = default) => DrawBits(GetGlyph(character), Width, Height, destination, width, height, stride, x, y, color, clip, overlay);
     // Raw CP1251 bytes are glyph IDs in this localized executable. No implicit Unicode remapping.
     // 0x43d520 does not implement newline/control parsing; higher-level text layout is separate.
-    public int DrawText(ReadOnlySpan<byte> text, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null)
+    public int DrawText(ReadOnlySpan<byte> text, Span<ushort> destination, int width, int height, int stride, int x, int y, ushort color, RasterClip? clip = null, Span<uint> overlay = default)
     {
         int count = 0;
         foreach (byte character in text)
@@ -101,7 +102,7 @@ public sealed class BitmapFont
                 break;
             }
 
-            DrawGlyph(character, destination, width, height, stride, checked(x + count * Advance), y, color, clip);
+            DrawGlyph(character, destination, width, height, stride, checked(x + count * Advance), y, color, clip, overlay);
             count++;
         }
 
@@ -119,7 +120,8 @@ public sealed class BitmapFont
         int x,
         int y,
         ushort color,
-        RasterClip? clip
+        RasterClip? clip,
+        Span<uint> overlay = default
     )
     {
         if (width < 0 || height < 0 || stride < width || (long)stride * height > destination.Length)
@@ -158,7 +160,9 @@ public sealed class BitmapFont
 
                 if ((bits[row * rowBytes + column / 8] & (0x80 >> (column & 7))) != 0)
                 {
-                    destination[(int)targetY * stride + (int)targetX] = color;
+                    int index = (int)targetY * stride + (int)targetX;
+                    destination[index] = color;
+                    if (!overlay.IsEmpty) OverlaySurface.Blend565(overlay, index, color, 255);
                 }
             }
         }

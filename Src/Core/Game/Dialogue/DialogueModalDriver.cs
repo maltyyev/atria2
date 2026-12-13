@@ -38,6 +38,9 @@ public interface IDialogueFrameHost
         get;
     }
 
+    /// <summary>Returns explicit per-pixel UI coverage for hosts that compose over independent art.</summary>
+    Span<uint> OverlayPixels => default;
+
     ModalFrameGate Gate
     {
         get;
@@ -69,6 +72,7 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
     private readonly Action? afterPump;
     private readonly ushort[] frameBuffer = new ushort[640 * 480];
     private readonly uint[] presentation = new uint[640 * 480];
+    private readonly uint[] overlayPixels = new uint[640 * 480];
     private readonly ushort[] overlayFrame = new ushort[640 * 480];
     public InputRouter? Controls
     {
@@ -105,6 +109,8 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
     }
 
     public Span<ushort> FrameBuffer => frameBuffer;
+    public bool CaptureOverlay { get; set; }
+    public Span<uint> OverlayPixels => CaptureOverlay ? overlayPixels : default;
 
     public NativeDialogueFrameHost(
         IGameWindow window,
@@ -195,7 +201,10 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
     });
     public void UpdateMusic(GameState state) => updateMusic(state);
     public bool BeforeModalInput(GameState state) => beforeInput(state);
-    public void ComposeScene(GameState state) => compose(state, frameBuffer);
+    public void ComposeScene(GameState state)
+    {
+        compose(state, frameBuffer);
+    }
     public void PlaySound(int id)
     {
         if ((uint)id >= (uint)effects.Count)
@@ -306,7 +315,7 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
                 host.ComposeScene(state);
                 if (!session.Completed)
                 {
-                    DialogueRaster.Draw(session.Request, session.AdvancePresentation(), tiles, face, font, host.FrameBuffer);
+                    DialogueRaster.Draw(session.Request, session.AdvancePresentation(), tiles, face, font, host.FrameBuffer, overlay: host.OverlayPixels);
                 }
 
                 finalOverlay?.Invoke(state, host.FrameBuffer);

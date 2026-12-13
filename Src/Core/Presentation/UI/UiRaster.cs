@@ -1,4 +1,5 @@
 using Atria.Core.Presentation.Sprites;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 
@@ -16,7 +17,8 @@ public static class UiRaster
         int width = 640,
         int height = 480,
         int stride = 640,
-        bool arrows = false
+        bool arrows = false,
+        Span<uint> overlay = default
     )
     {
         if (horizontalTiles < 0 || verticalTiles < 0)
@@ -31,20 +33,20 @@ public static class UiRaster
 
         int w = checked((horizontalTiles + 2) * 32), h = checked((verticalTiles + 2) * 32);
         // 0x426e10/428a80 ->428790 corners,428870 edges, optional428980 arrows.
-        Draw(tiles, 0, target, width, height, stride, x + 2, y + 4);
-        Draw(tiles, 1, target, width, height, stride, x + w - 32, y + 4);
-        Draw(tiles, 2, target, width, height, stride, x + 2, y + h - 32);
-        Draw(tiles, 3, target, width, height, stride, x + w - 32, y + h - 32);
+        Draw(tiles, 0, target, width, height, stride, x + 2, y + 4, overlay);
+        Draw(tiles, 1, target, width, height, stride, x + w - 32, y + 4, overlay);
+        Draw(tiles, 2, target, width, height, stride, x + 2, y + h - 32, overlay);
+        Draw(tiles, 3, target, width, height, stride, x + w - 32, y + h - 32, overlay);
         for (int i = 1; i <= horizontalTiles; i++)
         {
-            Draw(tiles, 4, target, width, height, stride, x + i * 32, y + 4);
-            Draw(tiles, 5, target, width, height, stride, x + i * 32, y + h - 14);
+            Draw(tiles, 4, target, width, height, stride, x + i * 32, y + 4, overlay);
+            Draw(tiles, 5, target, width, height, stride, x + i * 32, y + h - 14, overlay);
         }
 
         for (int i = 1; i <= verticalTiles; i++)
         {
-            Draw(tiles, 6, target, width, height, stride, x + 4, y + i * 32);
-            Draw(tiles, 7, target, width, height, stride, x + w - 14, y + i * 32);
+            Draw(tiles, 6, target, width, height, stride, x + 4, y + i * 32, overlay);
+            Draw(tiles, 7, target, width, height, stride, x + w - 14, y + i * 32, overlay);
         }
 
         if (!arrows)
@@ -53,14 +55,14 @@ public static class UiRaster
         }
 
         int middleX = x + ((horizontalTiles + 2) >> 1) * 32, middleY = y + ((verticalTiles + 2) >> 1) * 32;
-        Draw(tiles, 8, target, width, height, stride, middleX, y + 2);
-        Draw(tiles, 9, target, width, height, stride, middleX, y + h - 17);
-        Draw(tiles, 10, target, width, height, stride, x + 2, middleY);
-        Draw(tiles, 11, target, width, height, stride, x + w - 17, middleY);
+        Draw(tiles, 8, target, width, height, stride, middleX, y + 2, overlay);
+        Draw(tiles, 9, target, width, height, stride, middleX, y + h - 17, overlay);
+        Draw(tiles, 10, target, width, height, stride, x + 2, middleY, overlay);
+        Draw(tiles, 11, target, width, height, stride, x + w - 17, middleY, overlay);
     }
 
-    private static void Draw(SpriteFile tiles, int frame, Span<ushort> target, int width, int height, int stride, int x, int y) => SpriteRaster.Draw565(tiles.Frames[frame], target, width, height, stride, x, y, SpriteBlend.Copy);
-    public static void TintHalf(Span<ushort> target, int width, int height, int stride, int x, int y, int boxWidth, int boxHeight, ushort tint)
+    private static void Draw(SpriteFile tiles, int frame, Span<ushort> target, int width, int height, int stride, int x, int y, Span<uint> overlay) => SpriteRaster.Draw565(tiles.Frames[frame], target, width, height, stride, x, y, SpriteBlend.Copy, overlay: overlay);
+    public static void TintHalf(Span<ushort> target, int width, int height, int stride, int x, int y, int boxWidth, int boxHeight, ushort tint, Span<uint> overlay = default)
     {
         Validate(target, width, height, stride);
         if (boxWidth < 0 || boxHeight < 0)
@@ -75,24 +77,25 @@ public static class UiRaster
             {
                 int at = row * stride + column;
                 target[at] = (ushort)(((target[at] & 0xf7de) + (tint & 0xf7de)) >> 1);
+                if (!overlay.IsEmpty) OverlaySurface.Blend565(overlay, at, tint, 128);
             }
         }
     }
 
     //0x425830 ->425790/4257e0 ->4253a0/4254b0. Phase is native48e3ac, normally0.
     public static int DrawStyledText(BitmapFont font, string text, ReadOnlySpan<ushort> palette, int phase,
-        Span<ushort> target, int width, int height, int stride, int x, int y, RasterClip? clip = null)
+        Span<ushort> target, int width, int height, int stride, int x, int y, RasterClip? clip = null, Span<uint> overlay = default)
     {
         if (BitmapFont.TryLegacy(text, out var encoded))
         {
-            return DrawStyledText(font, encoded, palette, phase, target, width, height, stride, x, y, clip);
+            return DrawStyledText(font, encoded, palette, phase, target, width, height, stride, x, y, clip, overlay);
         }
         if (palette.Length != 32 || (uint)phase >= 32)
         {
             throw new ArgumentException("Style requires 32 colors and phase 0..31.");
         }
         var mask = UnicodeText.Layout(text, font.Height * 0.75f);
-        UnicodeText.Draw(mask, target, width, height, stride, x, y, palette[phase], clip, palette: palette, phase: phase);
+        UnicodeText.Draw(mask, target, width, height, stride, x, y, palette[phase], clip, palette: palette, phase: phase, overlay: overlay);
         return mask.Advance;
     }
 
@@ -107,7 +110,8 @@ public static class UiRaster
         int stride,
         int x,
         int y,
-        RasterClip? clip = null
+        RasterClip? clip = null,
+        Span<uint> overlay = default
     )
     {
         Validate(target, width, height, stride);
@@ -150,6 +154,7 @@ public static class UiRaster
                     if (dx >= bounds.Left && dx < bounds.RightExclusive && (glyph[row * (font.Width / 8) + column / 8] & (0x80 >> (column & 7))) != 0)
                     {
                         target[(int)dy * stride + (int)dx] = palette[paletteIndex];
+                        if (!overlay.IsEmpty) OverlaySurface.Blend565(overlay, (int)dy * stride + (int)dx, palette[paletteIndex], 255);
                     }
                 }
             }

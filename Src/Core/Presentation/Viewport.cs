@@ -20,15 +20,19 @@ public readonly record struct Viewport(int X, int Y, int Width, int Height)
     }
 
     public bool TryMapInput(int x, int y, out int logicalX, out int logicalY)
+        => TryMapInput(x, y, 640, 480, out logicalX, out logicalY);
+
+    /// <summary>Maps a client point into the source dimensions used to fit this viewport.</summary>
+    public bool TryMapInput(int x, int y, int sourceWidth, int sourceHeight, out int logicalX, out int logicalY)
     {
         logicalX = logicalY = 0;
-        if (Width <= 0 || Height <= 0 || x < X || y < Y || x >= X + Width || y >= Y + Height)
+        if (Width <= 0 || Height <= 0 || sourceWidth <= 0 || sourceHeight <= 0 || x < X || y < Y || x >= X + Width || y >= Y + Height)
         {
             return false;
         }
 
-        logicalX = (int)((long)(x - X) * 640 / Width);
-        logicalY = (int)((long)(y - Y) * 480 / Height);
+        logicalX = (int)((long)(x - X) * sourceWidth / Width);
+        logicalY = (int)((long)(y - Y) * sourceHeight / Height);
         return true;
     }
 }

@@ -19,6 +19,7 @@ using Atria.Core.Persistence;
 using Atria.Core.Persistence.Controls;
 using Atria.Core.Presentation;
 using Atria.Core.Presentation.ActionMenu;
+using Atria.Core.Presentation.Artwork;
 using Atria.Core.Presentation.Controls;
 using Atria.Core.Presentation.Dialogue;
 using Atria.Core.Presentation.Exploration;
@@ -87,6 +88,10 @@ public sealed partial class GameSession : IScriptEffects
     private readonly double maximumSeconds;
     private readonly bool muted;
     private TownSceneAssets? townAssets;
+    private ArtworkSceneAssets? townArtwork;
+    private ArtworkFrameBuffer? townArtworkBuffer;
+    private TownArtworkLayout? townArtworkLayout;
+    private TownFrame? presentedTownFrame;
     private WorldMapContext? map;
     private WorldSceneReference? location;
     private byte[] scriptMember = [], pendingHandler = [], townName = [], returnMap = [], townFile = [];
@@ -157,7 +162,7 @@ public sealed partial class GameSession : IScriptEffects
         );
         host.BeginMobileOverlayScope = BeginMobileOverlayScope;
         dialogue = new(DialogueCatalog.Load(Path.Combine(root, "roland.idx"), Path.Combine(root, "ROLAND.DAT")), new DialogueModalDriver(host, etc, smallFont, faces, DrawModalHud));
-        host.PresentCustomFrame = PresentMainMenu;
+        host.PresentCustomFrame = PresentCustomSceneFrame;
         try
         {
             InitializeModernControls(originalBindings);
@@ -546,6 +551,10 @@ public sealed partial class GameSession : IScriptEffects
 
     private void ComposeScene(GameState value, Span<ushort> target)
     {
+        bool artworkTown = IsArtworkTownActive;
+        host.CaptureOverlay = artworkTown;
+        Span<uint> uiOverlay = artworkTown ? host.OverlayPixels : default;
+        if (!uiOverlay.IsEmpty) uiOverlay.Clear();
         if (value.Mode == GameMode.MainMenu)
         {
             if (!menuSpriteActive)
@@ -558,6 +567,9 @@ public sealed partial class GameSession : IScriptEffects
         else if (value.Mode == GameMode.Town)
         {
             var frame = town.AdvanceLogicalFrame(new(actions.Depth, dialogueActive ? 1 : 0, labelDelay));
+            if (artworkTown && frame.DrawEffects && presentedTownFrame is not null)
+                townArtworkTick++;
+            presentedTownFrame = frame;
             labelDelay = frame.LabelDelayAfterDraw;
             TownComposer.Draw(
                 townAssets ?? throw new InvalidOperationException("Town not loaded."),
@@ -568,7 +580,9 @@ public sealed partial class GameSession : IScriptEffects
                 effectAnimation,
                 effectSprites,
                 target,
-                leaveModal.Draw
+                (leaveFrame, pixels, overlay) => leaveModal.Draw(leaveFrame, pixels, overlay),
+                uiOverlay,
+                artworkTown
             );
         }
         else if (value.Mode is GameMode.Interior or GameMode.Inn or GameMode.Shop)
@@ -618,19 +632,19 @@ public sealed partial class GameSession : IScriptEffects
 
         if (actions.AdvanceLogicalFrame() is { } actionFrame)
         {
-            actionRenderer.Draw(actionFrame, target);
+            actionRenderer.Draw(actionFrame, target, uiOverlay);
         }
 
         if (!dialogueActive)
         {
-            DrawHud(value, target, false);
+            DrawHud(value, target, false, uiOverlay);
         }
 
-        DrawAutosaveFailure(target);
+        DrawAutosaveFailure(target, uiOverlay);
     }
 
-    private void DrawModalHud(GameState value, Span<ushort> target) => DrawHud(value, target, true);
-    private void DrawHud(GameState value, Span<ushort> target, bool modal)
+    private void DrawModalHud(GameState value, Span<ushort> target) => DrawHud(value, target, true, IsArtworkTownActive ? host.OverlayPixels : default);
+    private void DrawHud(GameState value, Span<ushort> target, bool modal, Span<uint> overlay = default)
     {
         int anchor = 400;
         if (value.Mode == GameMode.Town && townAssets?.Objects is { } sprites && town.Scene.Count > 0)
@@ -645,14 +659,14 @@ public sealed partial class GameSession : IScriptEffects
             GameMode.Town or GameMode.Interior or GameMode.Inn or GameMode.Shop => LocationTitle.Town(town.TownId).Text,
             _ => ""
         };
-        hud.Draw(value, title, target, modal, anchor, dungeonHudEnabled: DungeonHudVisible);
+        hud.Draw(value, title, target, modal, anchor, dungeonHudEnabled: DungeonHudVisible, overlay: overlay);
         if (!modal && value.Mode == GameMode.World && questMarker is { } marker)
         {
             int? hudY = WorldHudRenderer.OriginY(value.WorldY, false);
             var sprite = etc.Frames[marker.SpriteFrame];
             if (hudY is { } y && marker.Y < y + 60 && marker.Y + sprite.Height > y)
             {
-                SpriteRaster.Draw565(sprite, target, 640, 480, 640, marker.X, marker.Y);
+                SpriteRaster.Draw565(sprite, target, 640, 480, 640, marker.X, marker.Y, overlay: overlay);
             }
         }
         RecordDungeonHudContext(value, modal, anchor);

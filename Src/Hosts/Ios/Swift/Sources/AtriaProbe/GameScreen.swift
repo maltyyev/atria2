@@ -349,10 +349,11 @@ struct GameScreen: UIViewControllerRepresentable {
         profilesButton.frame = CGRect(x: x, y: y, width: width, height: height)
     }
 
-    /// Places controls in black side gutters; lower groups retain the bottom safe-area inset.
+    /// Keeps native controls outside the protected 4:3 UI area while artwork uses a wider viewport.
     private func layoutTouchControls() {
         guard let renderer else { return }
-        let viewport = view.convert(renderer.contentViewport, from: renderer.view)
+        let artworkViewport = view.convert(renderer.contentViewport, from: renderer.view)
+        let viewport = TouchControlGeometry.controlsViewport(in: artworkViewport)
         let safe = view.safeAreaLayoutGuide.layoutFrame
         let rightGutter = TouchControlGeometry.rightGutter(viewport: viewport, safeArea: safe)
         let languageMaxWidth = max(0, rightGutter.width - TouchControlMetrics.gutterMargin * 2)

@@ -10,8 +10,40 @@ namespace Atria.Core.Runtime;
 public sealed partial class GameSession
 {
     private int pointerX = -1, pointerY = -1;
+    private int artworkPointerX = int.MinValue, artworkPointerY = int.MinValue;
+    private int pendingArtworkSelection = -1;
     private void UpdatePointerFocus()
     {
+        if (dialogueActive || battleActive || !IsArtworkTownActive || actions.Depth >= 0 || town.LeaveConfirmation)
+            pendingArtworkSelection = -1;
+        if (IsArtworkTownActive && townArtworkLayout is not null && actions.Depth < 0 && !town.LeaveConfirmation && !dialogueActive)
+        {
+            var size = window.ClientSize;
+            var artworkViewport = Viewport.Fit(size.Width, size.Height, townArtwork!.Manifest.Width, townArtwork.Manifest.Height);
+            bool inArtwork = artworkViewport.TryMapInput(window.MouseX, window.MouseY, townArtwork.Manifest.Width, townArtwork.Manifest.Height,
+                out int artworkX, out int artworkY);
+            if (!inArtwork) artworkX = artworkY = -1;
+            bool moved = artworkX != artworkPointerX || artworkY != artworkPointerY;
+            artworkPointerX = artworkX;
+            artworkPointerY = artworkY;
+            int selected = inArtwork ? townArtworkLayout.HitTest(artworkX, artworkY) : -1;
+            if (selected < 0)
+            {
+                controls.DiscardPointerConfirmation();
+                pendingArtworkSelection = -1;
+                return;
+            }
+            bool clicked = window.MousePressed.Length > 0 && window.MousePressed[0];
+            if (moved || clicked) pendingArtworkSelection = selected;
+            if (battleActive || town.InputDeferred) return;
+            if (pendingArtworkSelection >= 0)
+            {
+                town.PointerSelect(pendingArtworkSelection);
+                pendingArtworkSelection = -1;
+            }
+            return;
+        }
+
         int x = controls.MouseX, y = controls.MouseY;
         if (state.Mode is GameMode.MainMenu or GameMode.QuitConfirmation)
         {
