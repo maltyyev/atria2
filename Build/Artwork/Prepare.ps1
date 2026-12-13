@@ -46,8 +46,13 @@ foreach ($id in $plates.Keys) {
     if ($town) {
         $objects = @()
         foreach ($rect in $town.objects) {
-            $x, $y, $w, $h = $rect | ForEach-Object { $_ * $scale }
-            $objects += [ordered]@{index=$objects.Count; x=$x; y=$y; width=$w; height=$h; labelX=$x+$w/2; labelY=$y}
+            if ($rect.Count -notin 4, 6) { throw "Invalid town coordinates for $id, object $($objects.Count)" }
+            $x, $y, $w, $h, $labelX, $labelY = $rect | ForEach-Object { $_ * $scale }
+            if ($rect.Count -eq 4) {
+                $labelX = $x + $w / 2
+                $labelY = $y
+            }
+            $objects += [ordered]@{index=$objects.Count; x=$x; y=$y; width=$w; height=$h; labelX=$labelX; labelY=$labelY}
         }
         Write-Metadata @{version=1; resourceId=$id; objects=$objects} "$dir/town-layout.json"
     }
