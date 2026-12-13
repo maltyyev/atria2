@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from asset_manifest import listed_files, verify_exact_inventory
@@ -49,6 +50,12 @@ for item_name, folder in (
         manifest[relative.as_posix()] = expected
 
 ffmpeg = repo / 'third_party/ffmpeg/ffmpeg-n9.0.2-33-g4cf298e66a-win64-lgpl-shared-9.0/bin/ffmpeg.exe'
+subprocess.run([sys.executable, repo / 'Build/Artwork/fit_scenes.py',
+                destination / 'interface/Artwork', ffmpeg, '1080'], check=True)
+for relative in manifest:
+    if relative.startswith('interface/Artwork/'):
+        manifest[relative] = digest(destination / relative)
+
 movies = destination / 'movies'
 movies.mkdir(exist_ok=True)
 for source in (path for path in listed_files(props, assets, 'GameResource') if path.suffix.lower() == '.jad'):

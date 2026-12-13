@@ -493,6 +493,7 @@ internal static class ProbeChecks
                 throw new FileNotFoundException("The shared new-game flow requested an unexpected startup movie.", path);
             Interlocked.Increment(ref moviesPlayed);
             window.SetMovieStarted();
+            presenter.MovieStarted = true;
             return new MoviePlaybackResult(0, 0, 0, Skipped: false, TimedOut: false);
         }, text, persistence);
 
@@ -506,9 +507,9 @@ internal static class ProbeChecks
                 window, presenter, audio, music, services, maximumSeconds: 15, muted: true);
             string summary = trace.ToString();
             if (presenter.LastGameplayFrame is { } gameplayFrame)
-                WriteMenuBitmap(Path.Combine(smokeDirectory, "native-gameplay-town-640x480.bmp"), gameplayFrame, 640, 480);
+                WriteMenuBitmap(Path.Combine(smokeDirectory, "native-gameplay-town-2560x1440.bmp"), gameplayFrame, 2560, 1440);
             string savedLanguage = persistence.OpenPreferences(profile.Id).Read(bindings).Language;
-            if (result != 0 || moviesPlayed != 1 || !presenter.SawMenuAndGameplaySizes
+            if (result != 0 || moviesPlayed != 1 || !presenter.SawMenu
                 || window.FocusPauseCount != 1 || window.FocusResumeCount != 1
                 || savedLanguage != LocalizationCatalog.BelarusianLanguage
                 || presenter.LastGameplayFrame is null
@@ -518,7 +519,7 @@ internal static class ProbeChecks
                 throw new InvalidOperationException($"Game host smoke did not reach and resume the initial town scenario or preserve the stored profile language. result={result}, movies={moviesPlayed}, sizes={presenter.SeenSizeSummary}, focus={window.FocusPauseCount}/{window.FocusResumeCount}, savedLanguage={savedLanguage}; {summary}");
             }
 
-            return $"RunHosted reached Town and started 01MERCEN/enter with native muted XAudio2; preserved stored language={savedLanguage}; movie request={moviesPlayed}; dimensions={presenter.SeenSizeSummary}; same worker={window.WorkerThreadId}; focus pause/resume={window.FocusPauseCount}/{window.FocusResumeCount}; saved native-gameplay-town-640x480.bmp; video delegate intentionally fake";
+            return $"RunHosted reached Town and started 01MERCEN/enter with native muted XAudio2; preserved stored language={savedLanguage}; movie request={moviesPlayed}; dimensions={presenter.SeenSizeSummary}; same worker={window.WorkerThreadId}; focus pause/resume={window.FocusPauseCount}/{window.FocusResumeCount}; saved native-gameplay-town-2560x1440.bmp; video delegate intentionally fake";
         }
         finally
         {
@@ -809,7 +810,8 @@ internal sealed class HostedSmokePresenter : IFramePresenter
     private int threadId;
     private uint[]? lastGameplayFrame;
 
-    public bool SawMenuAndGameplaySizes => sizes.Contains((2560, 1440)) && sizes.Contains((640, 480));
+    public bool MovieStarted { private get; set; }
+    public bool SawMenu { get; private set; }
     public string SeenSizeSummary => string.Join(",", sizes.OrderBy(size => size.Width).Select(size => $"{size.Width}x{size.Height}"));
     public uint[]? LastGameplayFrame => lastGameplayFrame;
 
@@ -830,7 +832,10 @@ internal sealed class HostedSmokePresenter : IFramePresenter
         if (pixels.Length != checked(width * height))
             throw new InvalidDataException($"Core presented {pixels.Length} pixels for a {width}x{height} frame.");
         sizes.Add((width, height));
-        if (width == 640 && height == 480)
+        if (pixels.Length > XboxGameFramePresenter.MaximumPixels)
+            throw new InvalidDataException("Frame exceeds the Xbox presenter capacity.");
+        if ((width, height) == (2560, 1440) && !MovieStarted) SawMenu = true;
+        if ((width, height) == (2560, 1440) && MovieStarted)
         {
             lastGameplayFrame ??= new uint[pixels.Length];
             pixels.CopyTo(lastGameplayFrame);

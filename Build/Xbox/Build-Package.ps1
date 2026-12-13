@@ -3,10 +3,12 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $artifactRoot = Join-Path $projectRoot 'artifacts/xbox'
 $publishRoot = Join-Path $artifactRoot 'publish'
-$packageRoot = Join-Path $artifactRoot 'package-root-0.18.0.9'
-$packagePath = Join-Path $artifactRoot 'AtriaXboxProbe_0.18.0.9_x64.appx'
-$symbolsRoot = Join-Path $artifactRoot 'symbols-0.18.0.9'
 $manifestSource = Join-Path $projectRoot 'Src/Hosts/Xbox/Package.appxmanifest'
+[version]$version = ([xml](Get-Content -LiteralPath $manifestSource -Raw)).Package.Identity.Version
+$buildLabel = "$($version.ToString(3))-xbox.$($version.Revision)"
+$packageRoot = Join-Path $artifactRoot "package-root-$version"
+$packagePath = Join-Path $artifactRoot "AtriaXboxProbe_${version}_x64.appx"
+$symbolsRoot = Join-Path $artifactRoot "symbols-$version"
 $iconGenerator = Join-Path $PSScriptRoot 'generate_icons.py'
 $sdkBin = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Windows Kits/10/bin/10.0.26100.0/x64'
 $makeAppx = Join-Path $sdkBin 'makeappx.exe'
@@ -133,6 +135,8 @@ try {
 
     $ffmpeg = Join-Path $projectRoot 'third_party/ffmpeg/ffmpeg-n9.0.2-33-g4cf298e66a-win64-lgpl-shared-9.0/bin/ffmpeg.exe'
     if (!(Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw "Xbox movie conversion needs the workspace FFmpeg tool: $ffmpeg" }
+    & python (Join-Path $projectRoot 'Build/Artwork/fit_scenes.py') (Join-Path $assetStage 'Interface/Artwork') $ffmpeg 1440
+    if ($LASTEXITCODE) { throw 'Could not fit Xbox artwork to the frame buffer.' }
     $movieCache = Join-Path $artifactRoot 'movie-cache'
     New-Item -ItemType Directory -Force -Path $movieCache | Out-Null
     $movieStage = Join-Path $assetStage 'Movies'
@@ -152,7 +156,7 @@ try {
     $smokeExitCode = $smokeProcess.ExitCode
     $smokeText = if (Test-Path -LiteralPath $smokeReport -PathType Leaf) { Get-Content -LiteralPath $smokeReport -Raw -Encoding utf8 } else { 'No self-test report was written.' }
     if ($smokeExitCode -ne 0) { throw "NativeAOT self-test failed ($smokeExitCode):`n$smokeText" }
-    if ($smokeText -notmatch 'version=0\.18\.0-xbox\.9') { throw "NativeAOT self-test reports the wrong version:`n$smokeText" }
+    if (!$smokeText.Contains("version=$buildLabel;")) { throw "NativeAOT self-test reports the wrong version:`n$smokeText" }
     if ($smokeText -notmatch 'Apartment: PASS - entry MTA; STA rejected') { throw "NativeAOT self-test did not verify the UWP apartment contract:`n$smokeText" }
     if ($smokeText -notmatch 'Corrupt counter preserved: PASS') { throw "NativeAOT self-test report is incomplete:`n$smokeText" }
     foreach ($check in @('Startup diagnostic log', 'Core menu RU/BE frames', 'Menu PCM resources', 'Xbox menu routing/lifecycle', 'Sandbox save/load/autosave', 'Hosted game session', 'Pad disconnect/rearm')) {
@@ -239,7 +243,7 @@ try {
     & $signTool sign /fd SHA256 /f $pfx /p $password $packagePath
     if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE." }
 
-    $unpackRoot = Join-Path $artifactRoot 'verified-package-0.18.0.9'
+    $unpackRoot = Join-Path $artifactRoot "verified-package-$version"
     $resolvedUnpackRoot = Assert-OwnedPath $unpackRoot $artifactRoot
     if (Test-Path -LiteralPath $resolvedUnpackRoot) { Remove-Item -LiteralPath $resolvedUnpackRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $unpackRoot | Out-Null
@@ -250,7 +254,7 @@ try {
         throw 'The packaged executable does not match the published NativeAOT executable.'
     }
     [xml]$manifest = Get-Content -LiteralPath (Join-Path $unpackRoot 'AppxManifest.xml') -Raw -Encoding utf8
-    if ($manifest.Package.Identity.ProcessorArchitecture -ne 'x64' -or $manifest.Package.Identity.Version -ne '0.18.0.9') {
+    if ($manifest.Package.Identity.ProcessorArchitecture -ne 'x64' -or $manifest.Package.Identity.Version -ne $version.ToString()) {
         throw 'The package identity does not match the expected x64 test version.'
     }
 

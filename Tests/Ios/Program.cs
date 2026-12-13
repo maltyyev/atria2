@@ -134,28 +134,39 @@ if (args.Length == 2)
             new FileGamePersistenceServices(output, Path.Combine(assets, "Game")))));
     uint[] pixels = new uint[MobilePresenter.MaximumPixels];
     var timeout = System.Diagnostics.Stopwatch.StartNew();
-    bool menuSeen = false, gameSeen = false, confirmed = false;
-    double menuTime = 0;
+    bool menuSeen = false, gameSeen = false;
+    long menuTime = 0;
+    var neutral = new PadSample(true, 0, 0, 0, 0, 0, 0, 0);
+    sessionWindow.SubmitPad(0, neutral);
     try
     {
         while (timeout.Elapsed.TotalSeconds < 20 && !task.IsCompleted)
         {
-            if (frames.CopyFrame(pixels, out int width, out _) > 0)
+            if (frames.CopyFrame(pixels, out int width, out int height) > 0)
             {
-                if (width == 2560 && !menuSeen)
+                if (!menuSeen && (width, height) == (2560, 1440))
                 {
                     menuSeen = true;
-                    menuTime = timeout.Elapsed.TotalSeconds;
-                    sessionWindow.SubmitPad(0, down);
-                    sessionWindow.SubmitPad(0, up);
+                    menuTime = timeout.ElapsedMilliseconds;
                 }
-                else if (menuSeen && width == 640) { gameSeen = true; break; }
-                else if (menuSeen && !confirmed && timeout.Elapsed.TotalSeconds - menuTime > 0.5)
+                if (menuSeen && (width, height) == (1920, 1080))
                 {
-                    sessionWindow.SubmitPad(0, down);
-                    sessionWindow.SubmitPad(0, up);
-                    confirmed = true;
+                    byte[] json = new byte[sessionWindow.CopyUiSnapshot([])];
+                    if (json.Length > 0 && sessionWindow.CopyUiSnapshot(json) == json.Length)
+                    {
+                        using var snapshot = System.Text.Json.JsonDocument.Parse(json);
+                        if (snapshot.RootElement.GetProperty("scene").GetString() == "town")
+                        {
+                            gameSeen = true;
+                            break;
+                        }
+                    }
                 }
+                // Let the menu arm first, then hold A across polls and release between confirmations.
+                long phase = timeout.ElapsedMilliseconds - menuTime - 250;
+                if (menuSeen)
+                    sessionWindow.SubmitPad(0, phase >= 0 && phase % 1050 < 115
+                        ? neutral with { Buttons = (ushort)GamepadButtons.A } : neutral);
             }
             Thread.Sleep(10);
         }
@@ -163,8 +174,8 @@ if (args.Length == 2)
     finally { sessionWindow.RequestClose(); }
     Check(task.Wait(TimeSpan.FromSeconds(10)), "Hosted session did not stop.");
     task.GetAwaiter().GetResult();
-    Check(menuSeen && gameSeen, "Shared new-game loop did not reach a gameplay/dialogue frame.");
-    Console.WriteLine("Hosted GameSession PASS: real assets, menu -> new game, 640x480 frame, clean close. Test audio/movie devices are silent.");
+    Check(menuSeen && gameSeen, "Expected the staged 1920x1080 town frame after starting a new game.");
+    Console.WriteLine("Hosted GameSession PASS: real assets, menu -> new game, 1920x1080 town, clean close. Test audio/movie devices are silent.");
 }
 Console.WriteLine("Mobile transport PASS: short taps, focus reset, key edges, frame ownership and resize.");
 

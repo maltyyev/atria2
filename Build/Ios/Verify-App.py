@@ -46,7 +46,7 @@ for symbol in ('_atria_start', '_atria_suspend', '_atria_resume', '_atria_stop',
     assert symbol in defined, f'Missing C#/NativeAOT symbol: {symbol}'
 
 import hashlib
-assets = list(app.rglob('manifest.json'))
+assets = list(app.rglob('assets/manifest.json'))
 assert len(assets) == 1
 root = assets[0].parent
 manifest = json.loads(assets[0].read_text(encoding='utf-8'))
