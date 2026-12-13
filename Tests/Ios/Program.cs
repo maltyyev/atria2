@@ -148,6 +148,16 @@ if (args.Length == 2)
     string assets = Path.GetFullPath(args[0]);
     string output = Path.GetFullPath(args[1]);
     Check(!Directory.Exists(output), "Host smoke test requires a fresh disposable output directory.");
+    // This host has no Apple symbols. Loading and dropping an unused effect must stay entirely managed.
+    using (var audio = new AppleAudio())
+    using (var waves = BinderArchive.Open(Path.Combine(assets, "Game", "WAV.000")))
+    {
+        int hit = waves.FindResource("075.wav"u8);
+        Check(hit >= 0, "Missing battle hit sound.");
+        using var effect = audio.LoadEffect(waves.ReadMember(hit));
+        effect.StopAll();
+    }
+    Console.WriteLine("Mobile audio PASS: unused battle voices require no native players.");
     GameText.Use(new LocalizationCatalog(Path.Combine(assets, "Localization")));
     var sessionWindow = new MobileWindow();
     using var frames = new MobilePresenter();

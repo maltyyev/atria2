@@ -59,7 +59,6 @@ struct GameScreen: UIViewControllerRepresentable {
     private let errorLabel = UILabel()
     private var observers: [NSObjectProtocol] = []
     private var active = UIApplication.shared.applicationState == .active
-    private var interrupted = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -70,7 +69,7 @@ struct GameScreen: UIViewControllerRepresentable {
             try setupGraphics()
             AppLog.write("Metal ready; initializing audio.")
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
+            if active { resumeAudio() } else { AppleAudio.setActive(false) }
             setupControls()
             observeLifecycle()
             guard let resourceURL = Bundle.module.url(forResource: "assets", withExtension: nil) else {
@@ -207,7 +206,7 @@ struct GameScreen: UIViewControllerRepresentable {
     }
 
     private func sendInput() {
-        guard active && !interrupted else { return }
+        guard active else { return }
         for slot in 0..<4 {
             let pad = controllerInput.sample(slot)
             atria_pad(pad.slot, pad.connected, pad.buttons, pad.leftTrigger, pad.rightTrigger,
@@ -400,7 +399,7 @@ struct GameScreen: UIViewControllerRepresentable {
 
     private func sendMobileCommand(contextId: UInt64, action: MobileUiAction, targetId: String? = nil,
                                    value: Int32 = 0, text: String? = nil) {
-        guard active && !interrupted else { return }
+        guard active else { return }
         withUTF8CString(targetId) { target in
             withUTF8CString(text) { message in
                 atria_mobile_ui_command(contextId, action.rawValue, target, value, message)
@@ -430,7 +429,7 @@ struct GameScreen: UIViewControllerRepresentable {
     }
 
     private func sendTouchSample(force: Bool = false) {
-        guard mobileSnapshot != nil, force || active && !interrupted else { return }
+        guard mobileSnapshot != nil, force || active else { return }
         atria_mobile_touch_sample(touchContextId, touchLeftX, touchLeftY, touchButtons.rawValue)
     }
 
@@ -453,7 +452,7 @@ struct GameScreen: UIViewControllerRepresentable {
     }
 
     @objc private func panelTouch(_ gesture: UILongPressGestureRecognizer) {
-        if gesture.state == .began, active && !interrupted { atria_touch_activity(0) }
+        if gesture.state == .began, active { atria_touch_activity(0) }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -475,44 +474,64 @@ struct GameScreen: UIViewControllerRepresentable {
         observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 AppLog.write("Application inactive.")
-                self?.active = false
-                self?.updateFocus()
+                guard let self else { return }
+                self.active = false
+                self.updateFocus()
+                AppleAudio.setActive(false)
             }
         })
         observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 AppLog.write("Application active.")
-                self?.active = true
-                self?.updateFocus()
+                guard let self else { return }
+                self.active = true
+                self.updateFocus()
+                self.resumeAudio()
             }
         })
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            do { try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+            catch { AppLog.write("Background audio deactivation failed: \(error)") }
+        })
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             MainActor.assumeIsolated {
-                self?.interrupted = kind == AVAudioSession.InterruptionType.began.rawValue
-                if self?.interrupted == false { try? AVAudioSession.sharedInstance().setActive(true) }
-                self?.updateFocus()
+                guard let self else { return }
+                let began = kind == AVAudioSession.InterruptionType.began.rawValue
+                AppLog.write("Audio interruption began=\(began) active=\(self.active).")
+                // An interruption can arrive after foregrounding and may never receive an end event.
+                if began { AppleAudio.setActive(false) }
+                else if self.active { self.resumeAudio() }
             }
         })
     }
 
+    private func resumeAudio() {
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            AppleAudio.setActive(true)
+        } catch {
+            AppleAudio.setActive(false)
+            AppLog.write("Audio reactivation failed: \(error)")
+        }
+    }
+
+    /// Only application activity controls game input, simulation and Metal callbacks.
     private func updateFocus() {
-        let focused = active && !interrupted
-        if !focused { resetTouchControls(publishNeutral: true) }
+        if !active { resetTouchControls(publishNeutral: true) }
         let size = renderer?.view.drawableSize ?? CGSize(width: 1280, height: 720)
-        atria_surface(Int32(max(1, size.width)), Int32(max(1, size.height)), focused ? 1 : 0)
-        if focused {
+        atria_surface(Int32(max(1, size.width)), Int32(max(1, size.height)), active ? 1 : 0)
+        if active {
             renderer?.invalidateDisplay()
             session.resume(owner: sessionOwner)
             sendTouchSample()
         }
         else { session.suspend(owner: sessionOwner) }
-        renderer?.view.isPaused = !focused
+        renderer?.view.isPaused = !active
 #if ATRIA_FRAME_STATS
-        if !focused { renderer?.stats.finish() }
+        if !active { renderer?.stats.finish() }
 #endif
-        AppleAudio.setActive(focused)
-        AppleMovies.focus(focused)
+        AppleMovies.focus(active)
     }
 
     @objc private func tapGame(_ gesture: UITapGestureRecognizer) {

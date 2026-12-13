@@ -19,6 +19,8 @@ internal static partial class AppleNative
     internal static partial int SoundCommand(long id, int command, float value);
     [LibraryImport(Library, EntryPoint = "apple_music_open", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial long MusicOpen(string path);
+    [LibraryImport(Library, EntryPoint = "apple_music_command")]
+    internal static partial int MusicCommand(long id, int command, float value);
     [LibraryImport(Library, EntryPoint = "apple_text_create", StringMarshalling = StringMarshalling.Utf8)]
     internal static unsafe partial nint TextCreate(string text, string family, float size, int bold, int wrap, int* metrics);
     [LibraryImport(Library, EntryPoint = "apple_text_free")]
@@ -39,20 +41,12 @@ public sealed class AppleAudio : IGameAudio, IDisposable
 
     public IBufferedSoundEffect LoadEffect(ReadOnlyMemory<byte> wave)
     {
-        _ = PcmWave.Parse(wave);
+        _ = PcmWaveInfo.Parse(wave.Span);
         var voices = new ISoundEffectVoice[SoundEffectRotation.VoiceCount];
-        try
-        {
-            for (int i = 0; i < voices.Length; i++) voices[i] = new AppleVoice(wave);
-            var effect = new AppleEffect(new SoundEffectRotation(voices), released => effects.Remove(released));
-            effects.Add(effect);
-            return effect;
-        }
-        catch
-        {
-            foreach (var voice in voices) voice?.Dispose();
-            throw;
-        }
+        for (int i = 0; i < voices.Length; i++) voices[i] = new AppleVoice(wave);
+        var effect = new AppleEffect(new SoundEffectRotation(voices), released => effects.Remove(released));
+        effects.Add(effect);
+        return effect;
     }
 
     public void Dispose() { foreach (var effect in effects.ToArray()) effect.Dispose(); }
@@ -69,16 +63,18 @@ public sealed class AppleAudio : IGameAudio, IDisposable
         }
     }
 
-    private sealed class AppleVoice : ISoundEffectVoice
+    /// <summary>Share the validated WAV until this slot is first used. One-shot effects need only one player.</summary>
+    private sealed class AppleVoice(ReadOnlyMemory<byte> wave) : ISoundEffectVoice
     {
         private long handle;
-        public unsafe AppleVoice(ReadOnlyMemory<byte> wave)
+        private unsafe void Command(SoundCommand command, float value = 0)
         {
-            fixed (byte* data = wave.Span) handle = AppleNative.SoundCreate(data, wave.Length);
-            if (handle == 0) throw new IOException("AVAudioPlayer could not decode a sound effect.");
-        }
-        private void Command(SoundCommand command, float value = 0)
-        {
+            if (handle == 0)
+            {
+                if (command is SoundCommand.Stop or SoundCommand.Release) return;
+                fixed (byte* data = wave.Span) handle = AppleNative.SoundCreate(data, wave.Length);
+                if (handle == 0) throw new IOException("Could not queue an iOS sound effect.");
+            }
             if (AppleNative.SoundCommand(handle, (int)command, value) < 0)
                 throw new IOException($"Audio command {command} failed.");
         }
@@ -100,7 +96,7 @@ public sealed class AppleMusic(string directory) : IFileMusicTransport, IDisposa
     private long handle;
     private int track;
     private float volume = 1;
-    public MusicPlaybackState State => handle != 0 && AppleNative.SoundCommand(handle, (int)SoundCommand.IsPlaying, 0) == 1
+    public MusicPlaybackState State => handle != 0 && AppleNative.MusicCommand(handle, (int)SoundCommand.IsPlaying, 0) == 1
         ? MusicPlaybackState.Playing : MusicPlaybackState.Stopped;
     public int CapturePlayingTrack() => State == MusicPlaybackState.Playing ? track : 0;
     public void ValidateTrack(int logicalTrack) { using var file = File.OpenRead(catalog.GetPath(logicalTrack)); _ = PcmWaveInfo.Read(file); }
@@ -111,16 +107,16 @@ public sealed class AppleMusic(string directory) : IFileMusicTransport, IDisposa
         if (handle == 0) throw new IOException($"Cannot open music track {logicalTrack}.");
         track = logicalTrack;
         SetVolume(volume);
-        if (AppleNative.SoundCommand(handle, (int)SoundCommand.Play, 0) < 0) throw new IOException("Cannot play music.");
+        if (AppleNative.MusicCommand(handle, (int)SoundCommand.Play, 0) < 0) throw new IOException("Cannot play music.");
     }
     public void SetVolume(float value)
     {
         volume = Math.Clamp(value, 0, 1);
-        if (handle != 0) AppleNative.SoundCommand(handle, (int)SoundCommand.Volume, volume);
+        if (handle != 0) AppleNative.MusicCommand(handle, (int)SoundCommand.Volume, volume);
     }
     public void Stop()
     {
-        if (handle != 0) AppleNative.SoundCommand(handle, (int)SoundCommand.Release, 0);
+        if (handle != 0) AppleNative.MusicCommand(handle, (int)SoundCommand.Release, 0);
         handle = 0;
         track = 0;
     }

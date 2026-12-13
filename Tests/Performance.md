@@ -67,3 +67,16 @@ After launch, check `ios-session.log` for `Managed advisory locks disabled: True
 In a separate uninterrupted fight, finish the battle and read both `CombatStats` lines. These measure the gap between completed logical frames on the game thread. The first frame establishes the reference. Repeated presents of cached frames are excluded. The `hpLoss` group includes frames where any actor's HP fell since the preceding frame. Multiple hits may share a frame, and recovery can mask a decrease.
 
 Compare `over50 / frames` for each group. Among the gaps over 50 ms, `slowAudioOver10` counts those with over 10 ms of synchronous battle sound work. `slowDrawOver25` counts those with over 25 ms spent composing and handing off the frame, excluding sound calls. `slowGc` counts gaps spanning a generation 0 collection. These counts can overlap. Maxima are independent, and `soundId` identifies the longest individual sound call. Compare with the Swift trace separately. Suspend, pause and resume outside the measurement fight.
+
+Build 13 on the iPhone 16 kept the same process on two returns from party selection. Both returned to an active application without any subsequent frame samples. A separate uninterrupted world encounter finished in 759 logical frames with 44 XP and 4 gold. Two full Metal windows covered 20.014 seconds and 734 fresh frames. These short samples are specific to that encounter.
+
+| Managed interval | Frames | Over 50 ms | Slow with audio over 10 ms | Slow with draw over 25 ms | Slow with GC | Longest interval, ms | Max audio, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HP loss | 21 | 14 | 14 | 0 | 4 | 158 | 135 |
+| Other | 737 | 5 | 5 | 0 | 2 | 106 | 77 |
+
+### Build 14 checks
+
+1. On party selection, switch to the Home Screen for at least ten seconds and return twice. Check that input and frame polling resume in the same session, including when an audio interruption begins without a matching end notification. Check music separately after an interruption ends.
+2. Finish a fight without interruptions. Check that the sounds accompany the hits, the music continues, and no effects linger beyond the scene. Check the host log for effect decode or playback errors.
+3. Compare both groups above and the Metal windows. Starting with build 14, synchronous effect time covers command submission and copying the first WAV for each voice. Playback runs on its own queue. Low submission times alone cannot establish audio latency or correct playback.
