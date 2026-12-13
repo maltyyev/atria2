@@ -27,6 +27,16 @@ public sealed partial class GameSession
             session = probeHost.Session;
             IMobileUiChannel channel = probeHost.Window as IMobileUiChannel
                 ?? throw new InvalidOperationException("Mobile world input probe requires a host with IMobileUiChannel.");
+            session.battleActive = true;
+            session.PublishMobileUiSnapshot(channel);
+            var combatSnapshot = session.mobileUiSnapshot;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10_000; i++) session.PublishMobileUiSnapshot(channel);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine($"Unchanged mobile combat overlay: {allocated} bytes allocated over 10000 updates.");
+            if (combatSnapshot?.Scene != "combat" || !ReferenceEquals(combatSnapshot, session.mobileUiSnapshot))
+                throw new InvalidOperationException("Polling an unchanged combat overlay replaced its snapshot.");
+            session.battleActive = false;
             session.PublishMobileUiSnapshot(channel);
             ulong lastContext = session.mobileUiSnapshot?.ContextId
                 ?? throw new InvalidOperationException("Mobile overlay probe did not publish its initial context.");
@@ -159,6 +169,12 @@ public sealed partial class GameSession
         string MenuIdentity,
         string? TextRequestId);
 
+    // Context covers scene and controls. Content may change without invalidating held input.
+    private readonly record struct MobileContentKey(
+        ulong Context, LocalizationCatalog Catalog, string ProfileName, bool ShowLanguage,
+        bool ShowProfiles, MobileMenuSnapshot? Menu, MobileTextRequest? Request, string? Notice);
+
+    private MobileContentKey? mobileUiContent;
     private MobileUiSnapshot? mobileUiSnapshot;
     private MobileContextKey? mobileUiContextKey;
     private string? mobileUiNotice;
@@ -275,9 +291,14 @@ public sealed partial class GameSession
             && state.Mode is not (GameMode.MainMenu or GameMode.Settings or GameMode.Save or GameMode.Load)
             && menuSnapshot?.Scene.StartsWith("settings.", StringComparison.Ordinal) != true
             && menuSnapshot?.Scene is not ("save" or "load" or "profiles" or "profileName");
+        bool showProfiles = CanChangeProfile && menuSnapshot is null;
+        var content = new MobileContentKey(mobileUiContextId, GameText.Current, playerProfiles.Active.Name,
+            showLanguage, showProfiles, menuSnapshot, textRequest, mobileUiNotice);
+        if (mobileUiContent == content) return;
+
         var candidate = new MobileUiSnapshot(
             mobileUiContextId,
-            0,
+            mobileUiRevision,
             scene,
             overlay,
             showLanguage,
@@ -301,13 +322,13 @@ public sealed partial class GameSession
                 GameText.Get("ui.mobile.quickModifier"),
                 GameText.Get("ui.settings.language"),
                 GameText.Get("ui.controls.movementStick"),
-                GameText.Format("ui.profiles.mobileButton", ("name", playerProfiles.Active.Name))),
+                GameText.Format("ui.profiles.mobileButton", ("name", content.ProfileName))),
             menuSnapshot,
             textRequest,
-            CanChangeProfile && !menu.Confirmation && menuSnapshot is null && state.Mode == GameMode.MainMenu,
+            showProfiles,
             mobileUiNotice);
-        if (mobileUiSnapshot is not null &&
-            (candidate with { Revision = 0 }) == (mobileUiSnapshot with { Revision = 0 })) return;
+        mobileUiContent = content;
+        if (candidate == mobileUiSnapshot) return;
         mobileUiRevision = checked(mobileUiRevision + 1);
         mobileUiSnapshot = candidate with { Revision = mobileUiRevision };
         channel.PublishUiSnapshot(mobileUiSnapshot);

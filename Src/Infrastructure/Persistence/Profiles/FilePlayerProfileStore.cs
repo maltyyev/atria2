@@ -15,7 +15,16 @@ internal sealed class FilePlayerProfileStore : IPlayerProfileStore
     private PlayerProfile[] profiles = [];
     public IReadOnlyList<PlayerProfile> Profiles => profiles;
     public string ActiveId { get; private set; } = "";
-    public PlayerProfile Active => profiles.Single(p => p.Id == ActiveId);
+    /// <summary>The catalog enforces unique IDs. Avoid allocating a predicate on every input poll.</summary>
+    public PlayerProfile Active
+    {
+        get
+        {
+            foreach (var profile in profiles)
+                if (profile.Id == ActiveId) return profile;
+            throw new InvalidOperationException("The active profile is missing from the catalog.");
+        }
+    }
     private string DirectoryFor(PlayerProfile profile)
     {
         PlayerProfileRules.ValidateId(profile.Id);
