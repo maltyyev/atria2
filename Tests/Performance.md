@@ -17,6 +17,20 @@ Each row records net HP decreases observed after each pass. It also includes SHA
 
 ## iPhone
 
+The [iPhone 16 trace](Ios/iPhone16.baseline.csv) comes from build 11, iOS 27.2.1, with diagnostics at `bd30098`. The session lasted 453.883 seconds. The log covers 443.62 seconds across 61 windows. The remaining time includes startup, short scene changes and the first frame of each window. Indices 16, 30 and 40 are the transitions before party selection. The active battles follow selection and end at experience allocation. Both dialogue and exploration in the village use the same town label.
+
+| Scene | Sample seconds | Fresh frames/s | Metal completions/s | CPU seconds per 100 s | Intervals over 50 ms | Longest interval, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main menu | 33.74 | 59.67 | 59.96 | 61.72 | 1 | 66.08 |
+| Village including dialogue | 116.13 | 59.72 | 60.08 | 53.17 | 5 | 84.33 |
+| World | 31.12 | 59.22 | 60.06 | 31.60 | 0 | 49.89 |
+| Inn | 19.24 | 57.69 | 60.02 | 32.36 | 2 | 50.20 |
+| Battle 1 | 78.24 | 36.29 | 59.73 | 88.78 | 92 | 226.20 |
+| Battle 2 | 55.89 | 36.02 | 59.64 | 87.54 | 76 | 174.21 |
+| Battle 3 | 68.20 | 35.02 | 59.53 | 82.95 | 97 | 237.73 |
+
+Peak RSS reached 380 MiB. All samples reported thermal state 0. The peak increased during resource loads. Use several repeated scene cycles to assess retention. Compare active scenes by elapsed time and long frames. For static content compare CPU time and redundant submissions, and check response to input separately.
+
 Set `ATRIA_FRAME_STATS=1` in the WSL environment of `Build/Ios/Build-Host.sh` for a measurement build. Omit the variable for normal builds. Use the same phone, power mode, brightness, charging state, starting temperature and scene for both runs. Keep a scene open for at least three full ten-second windows. Compare the main menu, the first conversation in the mercenary village, the idle river, world travel and active combat separately.
 
 Read the latest host log with `Build/Ios/Read-Logs.py`. Each `FrameStats` line gives elapsed milliseconds, completed Metal submissions, distinct Core frame sequences, skipped sequence numbers and intervals between completions for fresh frames. A new sequence can contain the same pixels. These are submission measurements, not display scanout times. The first frame starts the clock. Scene changes, resizes and suspension split windows, and samples shorter than one second are omitted.
