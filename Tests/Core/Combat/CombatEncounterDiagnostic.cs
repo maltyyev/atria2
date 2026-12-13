@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Atria.Core.Contracts.Audio;
 using Atria.Core.Game.Combat;
 using Atria.Core.Game.Exploration;
@@ -17,31 +19,11 @@ public static class CombatEncounterDiagnostic
 {
     public static string Run(string root, bool diagnostic = true)
     {
-        var items = ItemCatalog.Parse(File.ReadAllBytes(Path.Combine(root, "ATITEM.DAT")));
-        var state = InitialGameState.Create(items, LegacyTextTables.ParseMessages(File.ReadAllBytes(Path.Combine(root, "TEXTmsg.dat"))));
         var random = new LegacyRandom(1);
         var held = new HashSet<byte>();
         uint now = 1000;
-        using var entry = new CombatEntryPreparation(root, new(FixedEncounterKind.Scripted, 2), random, () => 123, now, _ => new Voice(), _ =>
-        {
-        });
-        var selection = new CombatPartySelection(state, 1);
-        selection.ApplyInput((_, key) => key == CombatSelectionInput.Toggle, _ =>
-        {
-        });
-        selection.ApplyInput((_, key) => key == CombatSelectionInput.Next, _ =>
-        {
-        });
-        selection.ApplyInput((_, key) => key == CombatSelectionInput.Toggle, _ =>
-        {
-        });
-        selection.ApplyInput((_, key) => key == CombatSelectionInput.Finish, _ =>
-        {
-        });
-        selection.Commit(state);
-        entry.BindSelectedParty(selection, 0, now);
-        var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
-        var host = new CombatExecutionHost(root, entry, state, random, bindings, new CombatScanInput(held.Contains), () => -10000, new Transport(), () => now, now);
+        using var entry = Open(root, random, 123);
+        var host = Start(root, entry, random, held, () => now);
         if (diagnostic)
         {
             Console.WriteLine("Diagnostic: scripted scene2, native initial party, both members selected, seed123, supplied 1ms opportunities; NOT original cadence evidence.");
@@ -120,6 +102,83 @@ public static class CombatEncounterDiagnostic
         }
 
         return "Actual SBATTL02 encounter: ordinary AI/animation/hit execution damages both teams; no injected damage or outcome. Cadence/reference parity remains unverified.";
+    }
+
+    private static CombatEntryPreparation Open(string root, LegacyRandom random, uint seed) =>
+        new(root, new(FixedEncounterKind.Scripted, 2), random, () => seed, 1000, _ => new Voice(), _ => { });
+
+    /// <summary>Both diagnostic paths use the starting party, real controls and a silent presentation host.</summary>
+    private static CombatExecutionHost Start(string root, CombatEntryPreparation entry, LegacyRandom random,
+        HashSet<byte> held, Func<uint> clock)
+    {
+        var items = ItemCatalog.Parse(File.ReadAllBytes(Path.Combine(root, "ATITEM.DAT")));
+        var state = InitialGameState.Create(items, LegacyTextTables.ParseMessages(File.ReadAllBytes(Path.Combine(root, "TEXTmsg.dat"))));
+        var selection = new CombatPartySelection(state, 1);
+        foreach (var command in new[] { CombatSelectionInput.Toggle, CombatSelectionInput.Next,
+                     CombatSelectionInput.Toggle, CombatSelectionInput.Finish })
+            selection.ApplyInput((_, key) => key == command, _ => { });
+        selection.Commit(state);
+        entry.BindSelectedParty(selection, 0, clock());
+        var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
+        return new CombatExecutionHost(root, entry, state, random, bindings, new CombatScanInput(held.Contains),
+            () => -10000, new Transport(), clock, clock());
+    }
+
+    /// <summary>Record fifteen simulated seconds per seed. One opening input, then no player actions.</summary>
+    public static void RecordBaseline(string root, TextWriter output)
+    {
+        output.WriteLine("seed,step_ms,passes,cached_ms,frames,cached_presents,first_damage_ms,party_damage,enemy_damage,rng_calls,frame_sha256,state_sha256");
+        string reference = Replay(123);
+        foreach (int period in new[] { 8, 16, 33 })
+            if (Replay(123, cached: period) != reference)
+                throw new InvalidOperationException($"Cached redraws every {period} ms changed combat.");
+        Replay(123, passes: 2);
+        Replay(123, step: 5);
+        if (Replay(123) != reference) throw new InvalidOperationException("Identical combat inputs diverged.");
+        for (uint seed = 1; seed <= 100; seed++) Replay(seed);
+
+        string Replay(uint seed, int step = 1, int passes = 1, int cached = 0)
+        {
+            var random = new LegacyRandom(1);
+            var held = new HashSet<byte>();
+            uint now = 1000;
+            using var entry = Open(root, random, seed);
+            var host = Start(root, entry, random, held, () => now);
+            held.Add(30);
+            var actors = entry.Runtime.Actors;
+            int[] previous = actors.Select(actor => actor.State.Health).ToArray();
+            int party = 0, enemies = 0, first = -1, presented = 0;
+            using var frames = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var states = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            for (int t = 0; t <= 15000 && !host.Coordinator.Completed; t += step)
+            {
+                now = 1000 + (uint)t;
+                for (int pass = 0; pass < passes && !host.Coordinator.Completed; pass++)
+                {
+                    var result = host.OuterOpportunity();
+                    held.Clear();
+                    if (result.LogicalFrameProduced)
+                        frames.AppendData(MemoryMarshal.AsBytes(host.Execution.CachedFrame.Span));
+                    for (int i = 0; i < actors.Count; i++)
+                    {
+                        var actor = actors[i].State;
+                        int damage = Math.Max(0, previous[i] - actor.Health);
+                        if (first < 0 && damage > 0) first = t;
+                        if (i >= entry.Runtime.Scene.PartyStartIndex) party += damage;
+                        else enemies += damage;
+                        previous[i] = actor.Health;
+                        if (!result.LogicalFrameProduced) continue;
+                        ReadOnlySpan<int> sample = [t, i, actor.Health, actor.DisplayedHealth, actor.Mana, actor.AnchorX,
+                            actor.Depth, actor.Motion, actor.ActionFlags, actor.Active, entry.Runtime.TargetIndices[i], unchecked((int)random.State)];
+                        states.AppendData(MemoryMarshal.AsBytes(sample));
+                    }
+                }
+                if (cached > 0 && t % cached == 0 && host.PresentCached()) presented++;
+            }
+            string digest = $"{first},{party},{enemies},{random.Calls},{Convert.ToHexString(frames.GetHashAndReset())},{Convert.ToHexString(states.GetHashAndReset())}";
+            output.WriteLine($"{seed},{step},{passes},{cached},{host.Coordinator.FrameSerial},{presented},{digest}");
+            return digest;
+        }
     }
 
     private static int Read(object f, int at) => LegacyActorFixture.ReadInt32LittleEndian(f.FixtureSpan(at, 4));

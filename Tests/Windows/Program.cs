@@ -433,6 +433,12 @@ if (args.Length == 3 && args[2] == "--save-menu-raster")
     return;
 }
 
+if (args.Length == 2 && args[1] == "--combat-baseline")
+{
+    Tests.Core.Combat.CombatEncounterDiagnostic.RecordBaseline(args[0], Console.Out);
+    return;
+}
+
 if (args.Length == 3 && args[2] == "--battle-diagnostic")
 {
     Tests.Core.Combat.CombatEncounterDiagnostic.Run(args[0]);

@@ -225,6 +225,9 @@ struct GameScreen: UIViewControllerRepresentable {
         snapshotRevision = next.revision
         touchContextId = next.contextId
         mobileSnapshot = next
+#if ATRIA_FRAME_STATS
+        renderer.stats.changeScene(next.scene)
+#endif
         if contextChanged || touchLayoutChanged { resetTouchControls(publishNeutral: true) }
         dpad.updateAccessibilityLabels(.init(up: next.labels.up, left: next.labels.left,
             down: next.labels.down, right: next.labels.right))
@@ -504,6 +507,9 @@ struct GameScreen: UIViewControllerRepresentable {
         }
         else { session.suspend(owner: sessionOwner) }
         renderer?.view.isPaused = !focused
+#if ATRIA_FRAME_STATS
+        if !focused { renderer?.stats.finish() }
+#endif
         AppleAudio.setActive(focused)
         AppleMovies.focus(focused)
     }

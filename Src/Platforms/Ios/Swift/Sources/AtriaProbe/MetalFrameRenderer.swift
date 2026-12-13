@@ -11,6 +11,9 @@ import NativeCore
     private var texture: MTLTexture?
     private var pixels: UnsafeMutablePointer<UInt32>
     private var lastSequence: Int32 = 0
+#if ATRIA_FRAME_STATS
+    let stats = FrameStatistics()
+#endif
     private var frameWidth: Int32 = 0
     private var frameHeight: Int32 = 0
     private var drawableViewport = RenderedViewportRect.zero
@@ -87,6 +90,11 @@ import NativeCore
             command.commit()
             // Reuse the shared texture only after Metal has finished sampling it.
             command.waitUntilCompleted()
+#if ATRIA_FRAME_STATS
+            if command.status == .completed {
+                stats.completed(sequence: lastSequence, width: texture.width, height: texture.height)
+            }
+#endif
             if command.status == .error { onError?("Metal command failed: \(String(describing: command.error))") }
         }
     }

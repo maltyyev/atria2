@@ -27,7 +27,9 @@ let package = Package(
         .target(
             name: "AtriaProbe",
             dependencies: ["NativeCore"],
-            resources: [.copy("Resources/assets")]
+            resources: [.copy("Resources/assets")],
+            swiftSettings: ProcessInfo.processInfo.environment["ATRIA_FRAME_STATS"] == "1"
+                ? [.define("ATRIA_FRAME_STATS")] : []
         ),
         .target(
             name: "NativeCore",
