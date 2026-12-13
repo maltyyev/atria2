@@ -48,6 +48,7 @@ public static unsafe class GameExports
             Console.SetError(log);
             BuildInfo.UseHostAssembly(typeof(GameExports).Assembly);
             Console.WriteLine($"{DateTime.UtcNow:O} Atria {BuildInfo.Version}: managed session starting.");
+            Console.WriteLine($"Managed advisory locks disabled: {AppContext.TryGetSwitch("System.IO.DisableFileLocking", out bool disabled) && disabled}.");
             GameText.Use(new LocalizationCatalog(Path.Combine(resources, "localization")));
             using var audio = new AppleAudio();
             using var music = new AppleMusic(Path.Combine(resources, "music"));

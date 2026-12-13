@@ -125,6 +125,9 @@ public sealed partial class GameSession
             );
             host.Overlay = combatControls.Draw;
             CombatFrameResult result = RunLegacyCombatDiagnostic(combat, transport);
+#if ATRIA_FRAME_STATS
+            combat.Execution.Timings.Report();
+#endif
             host.Overlay = null;
             controls.InBattle = false;
             controls.Clear();

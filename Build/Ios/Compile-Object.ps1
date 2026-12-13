@@ -78,6 +78,8 @@ try {
         '--directpinvoke:System.Net.Security.Native'
         '--directpinvoke:System.Security.Cryptography.Native.Apple'
         '--feature:System.Globalization.Invariant=true'
+        # iOS terminates suspended apps holding advisory locks, including on open .NET streams (0xdead10cc).
+        '--runtimeknob:System.IO.DisableFileLocking=true'
         '--feature:System.Diagnostics.Tracing.EventSource.IsSupported=false'
         '--feature:System.Reflection.Metadata.MetadataUpdater.IsSupported=false'
         '--feature:System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported=false'

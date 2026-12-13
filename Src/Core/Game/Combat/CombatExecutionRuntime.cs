@@ -172,7 +172,20 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
         raster.Draw(ui, Controller.AutomationEnabled, paused, pixels);
     }
 
-    public void PlaySound(int id) => entry.Sounds.Play(id, attenuation());
+#if ATRIA_FRAME_STATS
+    internal CombatFrameTimings Timings { get; } = new();
+#endif
+
+    public void PlaySound(int id)
+    {
+#if ATRIA_FRAME_STATS
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        entry.Sounds.Play(id, attenuation());
+#if ATRIA_FRAME_STATS
+        Timings.Sound(id, started);
+#endif
+    }
     public void SpawnActorParticle(int actorIndex, int id, uint milliseconds) => Particles.SpawnActor(entry.Runtime.Actors[actorIndex], id, milliseconds, VisualDetail, sound);
     public void ApplyFrameEffect(int actorIndex, int id, int argument, uint milliseconds)
     {

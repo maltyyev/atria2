@@ -31,7 +31,7 @@ The [iPhone 16 trace](Ios/iPhone16.baseline.csv) comes from build 11, iOS 27.2.1
 
 Peak RSS reached 380 MiB. All samples reported thermal state 0. The peak increased during resource loads. Use several repeated scene cycles to assess retention. Compare active scenes by elapsed time and long frames. For static content compare CPU time and redundant submissions, and check response to input separately.
 
-Set `ATRIA_FRAME_STATS=1` in the WSL environment of `Build/Ios/Build-Host.sh` for a measurement build. Omit the variable for normal builds. Use the same phone, power mode, brightness, charging state, starting temperature and scene for both runs. Keep a scene open for at least three full ten-second windows. Compare the main menu, the first conversation in the mercenary village, the idle river, world travel and active combat separately.
+For a measurement build, set `$env:ATRIA_FRAME_STATS = "1"` in PowerShell before running `Build/Ios/Compile-Object.ps1` and `ATRIA_FRAME_STATS=1` in WSL when running `Build/Ios/Build-Host.sh`. Omit the variable at both steps for normal builds. Use the same phone, power mode, brightness, charging state, starting temperature and scene for both runs. Keep a scene open for at least three full ten-second windows. Compare the main menu, the first conversation in the mercenary village, the idle river, world travel and active combat separately.
 
 Read the latest host log with `Build/Ios/Read-Logs.py`. Each `FrameStats` line gives elapsed milliseconds, completed Metal submissions, distinct Core frame sequences, skipped sequence numbers and intervals between completions for fresh frames. A new sequence can contain the same pixels. These are submission measurements, not display scanout times. The first frame starts the clock. Scene changes, resizes and suspension split windows, and samples shorter than one second are omitted.
 
@@ -59,3 +59,11 @@ The [build 12 trace](Ios/iPhone16.build12.csv) covers the same phone at `c454eb4
 Idle menu CPU time dropped from 62.16 seconds per 100 seconds in build 11 windows 1–2 to 3.83 with 60.11 polls per second. Across the three fights, fresh frames/s changed from 35.78 to 35.65 and intervals over 50 ms per minute rose from 78.59 to 95.47. The threshold includes samples near three display periods. The fights used live input and differed in length. The diagnostic summaries recorded 46,910,331 opportunities across 7,413 logical frames in build 11 and 65,150,650 across 7,804 in build 12. Recheck cadence before changing the loop.
 
 Build 12 stopped on suspension during selection for the fourth fight. The system report recorded RUNNINGBOARD 0xDEAD10CC. Test suspension both in a quiet scene and in party selection, then verify the same host log records reactivation and the same party is still selected.
+
+### Build 13 checks
+
+After launch, check `ios-session.log` for `Managed advisory locks disabled: True`. The iOS NativeAOT host sets `System.IO.DisableFileLocking` at startup because .NET keeps resource archives and the session log open across suspension. Recheck the same session after returning from the Home Screen. Verify the latest autosave still loads.
+
+In a separate uninterrupted fight, finish the battle and read both `CombatStats` lines. These measure the gap between completed logical frames on the game thread. The first frame establishes the reference. Repeated presents of cached frames are excluded. The `hpLoss` group includes frames where any actor's HP fell since the preceding frame. Multiple hits may share a frame, and recovery can mask a decrease.
+
+Compare `over50 / frames` for each group. Among the gaps over 50 ms, `slowAudioOver10` counts those with over 10 ms of synchronous battle sound work. `slowDrawOver25` counts those with over 25 ms spent composing and handing off the frame, excluding sound calls. `slowGc` counts gaps spanning a generation 0 collection. These counts can overlap. Maxima are independent, and `soundId` identifies the longest individual sound call. Compare with the Swift trace separately. Suspend, pause and resume outside the measurement fight.

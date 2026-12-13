@@ -105,7 +105,13 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     }
 
     bool ICombatSerialHost.QueryNativePauseToggle() => input.Query(0x19);
-    void ICombatSerialHost.ComposeLogicalFrame(uint now) => Execution.AdvanceLogicalVisual(now);
+    void ICombatSerialHost.ComposeLogicalFrame(uint now)
+    {
+#if ATRIA_FRAME_STATS
+        Execution.Timings.BeginDraw();
+#endif
+        Execution.AdvanceLogicalVisual(now);
+    }
     void ICombatSerialHost.ProcessFrameInput(uint now, CombatRenderSchedule schedule)
     {
         if (!ReferenceEquals(schedule, Ui.Schedule))
@@ -117,5 +123,11 @@ public sealed class CombatExecutionHost : ICombatSerialHost
         presentation.CompleteFrameInput();
     }
 
-    void ICombatSerialHost.PresentCachedFrame() => presentation.Present(Execution.CachedFrame.Span);
+    void ICombatSerialHost.PresentCachedFrame()
+    {
+        presentation.Present(Execution.CachedFrame.Span);
+#if ATRIA_FRAME_STATS
+        Execution.Timings.EndDraw(Execution.Runtime.Actors);
+#endif
+    }
 }
