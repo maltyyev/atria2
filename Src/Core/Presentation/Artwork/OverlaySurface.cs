@@ -1,3 +1,4 @@
+using System.Numerics;
 using Atria.Core.Presentation.Sprites;
 
 namespace Atria.Core.Presentation.Artwork;
@@ -59,6 +60,41 @@ public sealed class OverlaySurface
         int g = BlendChannel((int)(source >> 8) & 255, (int)(destination >> 8) & 255, sa, da, inverse, outA);
         int b = BlendChannel((int)source & 255, (int)destination & 255, sa, da, inverse, outA);
         target[index] = (uint)(outA << 24 | r << 16 | g << 8 | b);
+    }
+
+    /// <summary>Blend one scaled portrait row, preserving straight alpha on transparent side margins.</summary>
+    internal static void BlendRow(Span<uint> target, ReadOnlySpan<uint> source)
+    {
+        int i = 0;
+        if (Vector.IsHardwareAccelerated)
+        {
+            var opaque = new Vector<uint>(255);
+            for (; i <= source.Length - Vector<uint>.Count; i += Vector<uint>.Count)
+            {
+                var fg = new Vector<uint>(source[i..]);
+                var alpha = fg >> 24;
+                if (alpha == Vector<uint>.Zero) continue;
+                var bg = new Vector<uint>(target[i..]);
+                if ((bg >> 24) != opaque)
+                {
+                    for (int j = i; j < i + Vector<uint>.Count; j++)
+                        Blend(target, j, source[j], (byte)(source[j] >> 24));
+                    continue;
+                }
+                var rb = MixPair(fg, bg, alpha);
+                var green = MixPair(fg >> 8, bg >> 8, alpha) << 8;
+                (rb | green | new Vector<uint>(0xff000000)).CopyTo(target[i..]);
+            }
+        }
+        for (; i < source.Length; i++) Blend(target, i, source[i], (byte)(source[i] >> 24));
+    }
+
+    // Two independent 16-bit lanes. Rounded division by 255 matches BlendOpaque exactly.
+    private static Vector<uint> MixPair(Vector<uint> fg, Vector<uint> bg, Vector<uint> alpha)
+    {
+        var mask = new Vector<uint>(0x00ff00ff);
+        var sum = (fg & mask) * alpha + (bg & mask) * (new Vector<uint>(255) - alpha) + new Vector<uint>(0x00800080);
+        return ((sum + ((sum >> 8) & mask)) >> 8) & mask;
     }
 
     /// <summary>Composites a legacy 640 by 480 UI plane centered without stretching over a wide scene.</summary>
@@ -131,7 +167,19 @@ public sealed class OverlaySurface
                 {
                     int destination = (offsetY + y) * width + offsetX + left;
                     int rowEnd = destination + (right - left);
-                    if (alpha == 255)
+                    if (pixel == 0xbf000000)
+                    {
+                        // Dialogue shade leaves 64/255 of each opaque channel, exactly round(channel / 4).
+                        for (; destination < rowEnd; destination++)
+                        {
+                            uint bg = target[destination];
+                            if ((bg >> 24) == 255)
+                                target[destination] = 0xff000000 | ((bg >> 2) & 0x3f3f3f) + ((bg >> 1) & 0x010101);
+                            else
+                                Blend(target, destination, pixel, alpha);
+                        }
+                    }
+                    else if (alpha == 255)
                     {
                         uint opaque = 0xff000000u | color;
                         for (; destination < rowEnd; destination++) target[destination] = opaque;

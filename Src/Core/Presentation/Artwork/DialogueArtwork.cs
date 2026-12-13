@@ -7,13 +7,12 @@ namespace Atria.Core.Presentation.Artwork;
 public sealed class DialogueArtwork(string directory)
 {
     private const int CanvasWidth = 2560, CanvasHeight = 1440;
-    private int loadedId = -1;
-    private ArtworkRaster? portrait;
-    private int side, offset, portraitHeight;
+    private Portrait? current, previous;
+    private int side, offset;
     private uint[]? scene;
     private bool composed;
     public bool Visible { get; private set; }
-    internal (int Id, int Side, int Offset)? Pose => Visible ? (loadedId, side, offset) : null;
+    internal (int Id, int Side, int Offset)? Pose => Visible && current is not null ? (current.Id, side, offset) : null;
 
     public void Clear() => Visible = false;
 
@@ -21,13 +20,13 @@ public sealed class DialogueArtwork(string directory)
     {
         if (request.Placement is not (0 or 1) || request.Face < 0) return false;
         int id = Math.Max(1, request.Face);
-        if (id != loadedId)
+        if (current?.Id != id)
         {
-            loadedId = id;
-            portrait = ArtworkRaster.Load(Path.Combine(directory, $"{id}.bgra"), 960, 2048);
-            portraitHeight = portrait is null ? 0 : FindBottom(portrait);
+            var next = previous?.Id == id ? previous : new Portrait(id, ArtworkRaster.Load(Path.Combine(directory, $"{id}.bgra"), 960, 2048));
+            previous = current;
+            current = next;
         }
-        if (portrait is null) return false;
+        if (current.Image is null) return false;
         side = request.Placement;
         offset = openingOffset;
         Visible = true;
@@ -75,7 +74,8 @@ public sealed class DialogueArtwork(string directory)
 
     internal void Draw(Span<uint> target, int width, int height, ReadOnlySpan<bool> changedRows = default)
     {
-        if (!Visible || portrait is null) return;
+        if (!Visible || current?.Image is not { } portrait) return;
+        int portraitHeight = current.Height;
         const int logicalHeight = 210;
         int h = Math.Min(height * logicalHeight / OverlaySurface.Height, width / 3 * portraitHeight / portrait.Width);
         int w = portrait.Width * h / portraitHeight;
@@ -83,14 +83,42 @@ public sealed class DialogueArtwork(string directory)
         for (int y = Math.Max(0, -y0); y < h && y0 + y < height; y++)
         {
             if (!changedRows.IsEmpty && !changedRows[(y0 + y) * OverlaySurface.Height / height]) continue;
-            int source = y * portraitHeight / h * portrait.Width;
-            int destination = (y0 + y) * width;
-            for (int x = 0; x < w; x++)
+            int destination = (y0 + y) * width + (side == 0 ? 0 : width - w);
+            OverlaySurface.BlendRow(target.Slice(destination, w), current.Row(y, w, h, side));
+        }
+    }
+
+    /// <summary>Scale only newly revealed rows. Keep the last two speakers ready for alternating lines.</summary>
+    private sealed class Portrait(int id, ArtworkRaster? image)
+    {
+        internal int Id => id;
+        internal ArtworkRaster? Image => image;
+        internal int Height { get; } = image is null ? 0 : FindBottom(image);
+        private uint[] scaled = [];
+        private int[] columns = [];
+        private int scaledHeight, placement, ready;
+
+        internal ReadOnlySpan<uint> Row(int row, int width, int height, int side)
+        {
+            var source = image!;
+            if (scaledHeight != height || columns.Length != width || placement != side)
             {
-                uint color = portrait.Pixels[source + x * portrait.Width / w];
-                int at = side == 0 ? w - x - 1 : width - w + x;
-                OverlaySurface.Blend(target, destination + at, color, (byte)(color >> 24));
+                if (scaled.Length != width * height) scaled = GC.AllocateUninitializedArray<uint>(width * height);
+                if (columns.Length != width) columns = new int[width];
+                for (int x = 0; x < width; x++)
+                    columns[side == 0 ? width - x - 1 : x] = x * source.Width / width;
+                placement = side;
+                scaledHeight = height;
+                ready = 0;
             }
+            while (ready <= row)
+            {
+                int start = ready * Height / height * source.Width;
+                int output = ready * width;
+                for (int x = 0; x < width; x++) scaled[output + x] = source.Pixels[start + columns[x]];
+                ready++;
+            }
+            return scaled.AsSpan(row * width, width);
         }
     }
 }

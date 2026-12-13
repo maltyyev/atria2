@@ -170,6 +170,10 @@ public static class DialogueTests
         var fast = RunAtPresentationInterval(7, 0, tiles, font);
         Check(slow.Ticks.SequenceEqual(fast.Ticks) && slow.Ticks.SequenceEqual(new uint[] { 21, 42, 63, 84, 105, 126 }), "30Hz/144Hz presentations retain identical logical dialogue schedule/input outcome.");
         Check(slow.Presents < fast.Presents, "Additional GPU redraws do not add logical dialogue ticks.");
+        var portrait = RunAtPresentationInterval(33, 150, tiles, font, 420, separatePortrait: true);
+        Check(portrait.DisplayedOffsets.Take(8).SequenceEqual(new[] { 200, 100, 50, 25, 12, 6, 3, 0 }),
+            "A slow display must show every distinct portrait position through the resting pose.");
+        Check(portrait.LogicalTicks == 20, "Presenting the portrait must preserve scheduled input.");
         var stalled = RunAtPresentationInterval(7, 400, tiles, font, 420);
         Check(stalled.Ticks.Count == 20 && stalled.Ticks[^1] == 420 && stalled.Pumps > stalled.Ticks.Count, "Stall catches up every logical opportunity and pumps throughout bounded batches.");
         state.EndingResetFlag = 1;
@@ -214,13 +218,15 @@ public static class DialogueTests
         Check(session.Completed && pendingConfirms == 0, "Second rapid confirm remains a distinct press after the first page advance.");
     }
 
-    private static FixtureFrameHost RunAtPresentationInterval(uint interval, uint stall, SpriteFile tiles, BitmapFont font, uint confirmAt = 126)
+    private static FixtureFrameHost RunAtPresentationInterval(uint interval, uint stall, SpriteFile tiles, BitmapFont font,
+        uint confirmAt = 126, bool separatePortrait = false)
     {
         var host = new FixtureFrameHost
         {
             PresentationIntervalMilliseconds = interval,
             FirstPresentStall = stall,
-            ConfirmAt = confirmAt
+            ConfirmAt = confirmAt,
+            SeparatePortrait = separatePortrait
         };
         var session = new DialogueSession(new(-1, -1, true, ["one"u8.ToArray(), "two"u8.ToArray()]), false);
         var state = new GameState();
@@ -267,6 +273,12 @@ public static class DialogueTests
             get; init;
         }
         public uint ConfirmAt { get; init; } = 126;
+        public bool SeparatePortrait { get; init; }
+        private int offset;
+        public List<int> DisplayedOffsets { get; } = [];
+        public Func<DialogueRequest, int, bool>? PreparePortrait => SeparatePortrait
+            ? (_, position) => { offset = position; return true; }
+            : null;
         public List<uint> Ticks { get; } = [];
         public List<string> Events { get; } = [];
 
@@ -311,6 +323,7 @@ public static class DialogueTests
         {
             Check(unchecked(Gate.Clock.Milliseconds - Gate.LastFrameMilliseconds) < uint.MaxValue / 2, "Scheduled deadline is never in future at presentation.");
             Events.Add("present");
+            if (SeparatePortrait) DisplayedOffsets.Add(offset);
             Presents++;
             var clock = (FixtureClock)Gate.Clock;
             clock.Milliseconds = unchecked(clock.Milliseconds + PresentationIntervalMilliseconds + (Presents == 1 ? FirstPresentStall : 0));

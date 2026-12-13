@@ -98,7 +98,7 @@ internal sealed class PanelArtwork(string directory)
     }
 
     /// <summary>Replace only pixels still belonging to the original draw, below menus and text.</summary>
-    internal void Composite(ReadOnlySpan<ushort> frame, Span<uint> output)
+    internal void Composite(ReadOnlySpan<ushort> frame, Span<uint> output, int stride = OutputWidth)
     {
         for (int i = 0; i < count; i++)
         {
@@ -109,9 +109,9 @@ internal sealed class PanelArtwork(string directory)
                 int local = y * slot.W + x;
                 if (frame[(slot.Y + y) * Width + slot.X + x] != slot.Drawn[local]) continue;
                 uint behind = SpriteRaster.ToBgra32(slot.Background[local]);
-                int dst = ((slot.Y + y) * OutputWidth + slot.X + x) * Scale;
+                int dst = ((slot.Y + y) * stride + slot.X + x) * Scale + (stride - OutputWidth) / 2;
                 int src = slot.Source + (y * slot.Image.Width + x) * Scale;
-                for (int v = 0; v < Scale; v++, dst += OutputWidth, src += slot.Image.Width)
+                for (int v = 0; v < Scale; v++, dst += stride, src += slot.Image.Width)
                 for (int u = 0; u < Scale; u++)
                 {
                     uint color = slot.Image.Pixels[src + u];

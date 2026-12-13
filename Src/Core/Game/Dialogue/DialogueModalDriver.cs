@@ -41,6 +41,9 @@ public interface IDialogueFrameHost
     /// <summary>Returns explicit per-pixel UI coverage for hosts that compose over independent art.</summary>
     Span<uint> OverlayPixels => default;
 
+    /// <summary>Returns true when the host draws a separate portrait instead of the legacy sprite.</summary>
+    Func<DialogueRequest, int, bool>? PreparePortrait => null;
+
     ModalFrameGate Gate
     {
         get;
@@ -284,12 +287,15 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
 
         session.PrepareLayout(font);
         bool hasFrame = false;
+        bool separatePortrait = false;
+        int lastPortraitOffset = 0;
         int mouseX = -1, mouseY = -1;
         const int maximumTicksPerBatch = 8;
         while (!session.Completed)
         {
             AwaitFocused();
             int ticks = 0;
+            bool movingPortrait = false;
             while (!session.Completed && host.Gate.IsDue && ticks < maximumTicksPerBatch)
             {
                 AwaitFocused();
@@ -325,28 +331,35 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
                 {
                     var frame = session.AdvancePresentation();
                     var request = session.Request;
-                    if (host is NativeDialogueFrameHost native && native.PreparePortrait?.Invoke(request, frame.OpeningOffset) == true)
+                    separatePortrait = host.PreparePortrait?.Invoke(request, frame.OpeningOffset) == true;
+                    if (separatePortrait)
+                    {
                         request = request with { Placement = -1 };
+                        movingPortrait = frame.OpeningOffset != lastPortraitOffset;
+                        lastPortraitOffset = frame.OpeningOffset;
+                    }
                     DialogueRaster.Draw(request, frame, tiles, face, font, host.FrameBuffer, overlay: host.OverlayPixels);
                 }
 
                 finalOverlay?.Invoke(state, host.FrameBuffer);
                 hasFrame = true;
                 ticks++;
+                // A later tick would overwrite this pose before it ever reached the screen.
+                if (movingPortrait) break;
             }
 
             // Bound each batch without dropping debt or blocking the input pump behind presentation.
-            if (!session.Completed && host.Gate.IsDue)
+            if (!movingPortrait && !session.Completed && host.Gate.IsDue)
             {
                 continue;
             }
 
-            if (hasFrame)
+            if (hasFrame && (!separatePortrait || ticks > 0))
             {
                 host.Present(); // Pure redraw of cached pixels: no logical state changes.
             }
 
-            if (!session.Completed)
+            if (!session.Completed && (!separatePortrait || !host.Gate.IsDue))
             {
                 host.Gate.Clock.Yield();
             }

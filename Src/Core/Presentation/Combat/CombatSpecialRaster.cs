@@ -19,7 +19,7 @@ public static class CombatSpecialRaster
 
     //435190/435210 are unclipped native line fills. Bounds checking changes only unsafe destinations;
     //the original fixed cross is entirely inside the battle viewport.
-    public static void DrawCrosshair(Span<ushort> target, int stride, RasterClip clip)
+    public static void DrawCrosshair(Span<ushort> target, int stride, RasterClip clip, int offset = 0)
     {
         if (stride <= 0 || clip.Left < 0 || clip.Top < 0 || clip.RightExclusive > stride || clip.RightExclusive < clip.Left
 || clip.BottomExclusive < clip.Top || (long)clip.BottomExclusive * stride > target.Length)
@@ -29,12 +29,12 @@ public static class CombatSpecialRaster
 
         for (int x = 319; x < 322; x++)
         {
-            Pixel(x, 240, target, stride, clip);
+            Pixel(x + offset, 240, target, stride, clip);
         }
 
         for (int y = 239; y < 242; y++)
         {
-            Pixel(320, y, target, stride, clip);
+            Pixel(320 + offset, y, target, stride, clip);
         }
     }
 

@@ -35,8 +35,10 @@ public sealed record ArtworkSceneManifest
     public required ArtworkLayerManifest[] Layers { get; init; }
 }
 
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    UseStringEnumConverter = true)]
 [JsonSerializable(typeof(ArtworkSceneManifest))]
+[JsonSerializable(typeof(WaterLayout))]
 internal partial class ArtworkSceneJsonContext : JsonSerializerContext
 {
 }
@@ -57,6 +59,7 @@ public sealed class ArtworkSceneAssets
     public ArtworkSceneManifest Manifest { get; }
     public uint[] Background { get; }
     public ArtworkRasterLayer[] Layers { get; }
+    internal WaterSurface? Water { get; private init; }
 
     /// <summary>Returns null when no scene manifest exists; invalid installed data is logged and falls back.</summary>
     public static ArtworkSceneAssets? LoadOptional(string interfaceRoot, string resourceId, Action<string>? diagnostic = null)
@@ -95,7 +98,10 @@ public sealed class ArtworkSceneAssets
                 layers[i] = new(layer, color.Width, color.Height, color.Pixels, alpha);
             }
 
-            return new(manifest, background, layers);
+            return new(manifest, background, layers)
+            {
+                Water = WaterSurface.LoadOptional(interfaceRoot, stableId, manifest.Width, manifest.Height, background, diagnostic)
+            };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException or ArgumentException or OverflowException)
         {

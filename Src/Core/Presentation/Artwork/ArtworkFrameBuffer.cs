@@ -11,6 +11,7 @@ public sealed class ArtworkFrameBuffer
     private readonly int[] boundaries = new int[OverlaySurface.Height + 1];
     private readonly uint[] pixels;
     private (int Id, int Side, int Offset)? previousPortrait;
+    private bool waterVisible;
     public int Width => assets.Manifest.Width;
     public int Height => assets.Manifest.Height;
 
@@ -48,6 +49,13 @@ public sealed class ArtworkFrameBuffer
         }
         foreach (var layer in assets.Layers)
             Invalidate(layer.Manifest.Y, layer.Manifest.Height);
+        if (assets.Water is { } water)
+        {
+            // Water samples the clean plate directly. Restore whole rows only for overlaid UI or when it stops.
+            if (drawEffects ? nextPortrait is not null || ui.ContainsAnyExcept(0u) : waterVisible)
+                Invalidate(water.Top, water.Height);
+            waterVisible = drawEffects;
+        }
 
         for (int row = 0; row < changedUi.Length; row++)
         {

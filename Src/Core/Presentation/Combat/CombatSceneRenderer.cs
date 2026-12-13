@@ -14,10 +14,12 @@ public sealed class CombatSceneRenderer(CombatSceneRuntime runtime, CombatBattle
     private readonly List<DrawItem> queue = new(runtime.Actors.Count);
     private readonly CombatBackgroundLayer primaryBackground = new(assets.BackgroundWidth, assets.BackgroundHeight, assets.Background);
     private int detail, shakeX;
+    private uint artworkTick;
     private readonly record struct DrawItem(int X, int Y, int Depth, int Code, SpriteFrame? Sprite, int Divisor, ushort Color);
     public void PrepareActors(int visualDetail, bool advanceActors = true)
     {
         queue.Clear();
+        if (advanceActors) artworkTick++;
         detail = visualDetail;
         shakeX = shake.AdvanceVisual();
         for (int actorIndex = 0; actorIndex < runtime.Actors.Count; actorIndex++)
@@ -137,18 +139,28 @@ public sealed class CombatSceneRenderer(CombatSceneRuntime runtime, CombatBattle
             throw new ArgumentException("Combat target must be640x480.");
         }
 
-        var origin = primaryBackground.Draw(target, camera.Primary, shakeX);
-        if (assets.Secondary is not null)
-        {
-            origin = assets.Secondary.Draw(target, camera.Secondary ?? throw new InvalidOperationException("Second battle bitmap requires its native scroll layer."));
-        }
-        assets.Artwork?.DrawBackdrop(target, origin.X, origin.Y);
-
         assets.Menu.CopyTo(target, 400 * 640);
-        RasterClip clip = new(0, 0, 639, 400);
+        if (assets.Artwork is { } artwork)
+        {
+            var scroll = camera.Secondary ?? camera.Primary;
+            artwork.DrawBackdrop(scroll.X, scroll.Y, camera.Secondary is null ? shakeX : 0, artworkTick);
+            DrawQueue(artwork.World, CombatArtwork.WorldWidth, CombatArtwork.WorldWidth, artwork.ActorOffset);
+            artwork.CopyCenter(target);
+        }
+        else
+        {
+            primaryBackground.Draw(target, camera.Primary, shakeX);
+            assets.Secondary?.Draw(target, camera.Secondary ?? throw new InvalidOperationException("Second battle bitmap requires its native scroll layer."));
+            DrawQueue(target, 640, 639, 0);
+        }
+    }
+
+    private void DrawQueue(ushort[] target, int stride, int rightEdge, int offset)
+    {
+        RasterClip clip = new(0, 0, rightEdge, 400);
         for (int i = 0; i < queue.Count; i++)
         {
-            DrawItem item = queue[i];
+            DrawItem item = queue[i] with { X = queue[i].X + offset };
             if (item.Y < 0)
             {
                 continue;
@@ -156,7 +168,7 @@ public sealed class CombatSceneRenderer(CombatSceneRuntime runtime, CombatBattle
 
             if (item.Code is 999 or -999)
             {
-                CombatSpecialRaster.DrawCrosshair(target, 640, clip);
+                CombatSpecialRaster.DrawCrosshair(target, stride, clip, offset);
                 continue;
             }
 
@@ -168,55 +180,55 @@ public sealed class CombatSceneRenderer(CombatSceneRuntime runtime, CombatBattle
                 case 1:
                     if (detail < 2)
                     {
-                        Shadow(item, sprite, target, mirrored, clip);
+                        Shadow(item, sprite, target, stride, mirrored, clip);
                     }
 
-                    SpriteRaster.Draw565(sprite, target, 640, 480, 640, item.X, item.Y, detail == 0 ? SpriteBlend.HalfType3 : SpriteBlend.Copy, mirrored, clip);
+                    SpriteRaster.Draw565(sprite, target, stride, target.Length / stride, stride, item.X, item.Y, detail == 0 ? SpriteBlend.HalfType3 : SpriteBlend.Copy, mirrored, clip);
                     break;
                 case 6:
                     if (detail != 2)
                     {
-                        Shadow(item, sprite, target, mirrored, clip);
+                        Shadow(item, sprite, target, stride, mirrored, clip);
                     }
 
-                    CombatSpriteEffects.DrawTint(sprite, target, 640, item.X, item.Y, item.Color, mirrored, clip);
+                    CombatSpriteEffects.DrawTint(sprite, target, stride, item.X, item.Y, item.Color, mirrored, clip);
                     break;
                 case 5:
-                    CombatSpecialRaster.DrawHalfAll(sprite, target, 640, item.X, item.Y, mirrored, clip);
+                    CombatSpecialRaster.DrawHalfAll(sprite, target, stride, item.X, item.Y, mirrored, clip);
                     break;
                 case 7:
-                    CombatSpriteEffects.DrawFade(sprite, target, 640, item.X, item.Y, item.Divisor, mirrored, clip);
+                    CombatSpriteEffects.DrawFade(sprite, target, stride, item.X, item.Y, item.Divisor, mirrored, clip);
                     break;
                 case 8:
                 case 10:
-                    SpriteRaster.Draw565(sprite, target, 640, 480, 640, item.X, item.Y, SpriteBlend.Copy, mirrored, clip);
+                    SpriteRaster.Draw565(sprite, target, stride, target.Length / stride, stride, item.X, item.Y, SpriteBlend.Copy, mirrored, clip);
                     if (code == 8 && item.Depth >= 0 && item.Depth < 400)
                     {
-                        int left = Math.Clamp(item.X, 0, 639), right = Math.Clamp(unchecked(item.X + sprite.Width), 0, 639);
+                        int left = Math.Clamp(item.X, 0, rightEdge), right = Math.Clamp(unchecked(item.X + sprite.Width), 0, rightEdge);
                         if (right > left)
                         {
-                            target.AsSpan(item.Depth * 640 + left, right - left).Clear();
+                            target.AsSpan(item.Depth * stride + left, right - left).Clear();
                         }
                     }
 
                     break;
                 case 11:
-                    CombatSpriteEffects.DrawAlpha(sprite, target, 640, item.X, item.Y, mirrored, clip);
+                    CombatSpriteEffects.DrawAlpha(sprite, target, stride, item.X, item.Y, mirrored, clip);
                     break;
                 case 12:
-                    CombatSpriteEffects.DrawPacketColor(sprite, target, 640, item.X, item.Y, 0x7bef, mirrored, clip);
+                    CombatSpriteEffects.DrawPacketColor(sprite, target, stride, item.X, item.Y, 0x7bef, mirrored, clip);
                     break;
                 default:
                     if (detail < 2)
                     {
-                        Shadow(item, sprite, target, mirrored, clip);
+                        Shadow(item, sprite, target, stride, mirrored, clip);
                     }
 
-                    SpriteRaster.Draw565(sprite, target, 640, 480, 640, item.X, item.Y, detail == 0 ? SpriteBlend.HalfType3 : SpriteBlend.Copy, mirrored, clip);
+                    SpriteRaster.Draw565(sprite, target, stride, target.Length / stride, stride, item.X, item.Y, detail == 0 ? SpriteBlend.HalfType3 : SpriteBlend.Copy, mirrored, clip);
                     break;
             }
         }
     }
 
-    private static void Shadow(DrawItem item, SpriteFrame sprite, ushort[] target, bool mirrored, RasterClip clip) => CombatShadowRaster.Draw(sprite, target, 640, 480, 640, item.X, item.Depth - sprite.Height - 10, mirrored, clip);
+    private static void Shadow(DrawItem item, SpriteFrame sprite, ushort[] target, int stride, bool mirrored, RasterClip clip) => CombatShadowRaster.Draw(sprite, target, stride, target.Length / stride, stride, item.X, item.Depth - sprite.Height - 10, mirrored, clip);
 }

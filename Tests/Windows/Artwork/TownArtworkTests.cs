@@ -67,6 +67,7 @@ public static class TownArtworkTests
             ?? throw new InvalidDataException("The packaged 01MERCEN town layout was not loaded.");
         Check(assets.Manifest.Width == 3840 && assets.Manifest.Height == 2160, "UHD canvas dimensions");
         Check(assets.Layers.Length == 2, "watchman and pennant");
+        Check(assets.Water is not null, "mercenary water layout");
         var guard = assets.Layers[0].Manifest;
         var flag = assets.Layers[1].Manifest;
         Check(guard.FrameCount == 11 && guard.FrameMap?.Length == 132 && guard.FrameTicks == 2, "watchman timeline");
@@ -107,13 +108,21 @@ public static class TownArtworkTests
             Check(Difference(firstFrame, target, 1168, 917, 1298, 1007, assets.Manifest.Width) == 0, "stationary boots");
             Check(Difference(assets.Background, target, 1832, 725, 1838, 815, assets.Manifest.Width) > 10, "flag attached");
             if (tick == 52)
+            {
                 Check(Difference(firstFrame, target, 1160, 785, 1350, 895, assets.Manifest.Width) > 100, "watchman turns");
+                Check(Difference(firstFrame, target, 0, 1760, 1150, 2140, 3840) > 200000, "foreground current");
+                Check(Difference(firstFrame, target, 3020, 1560, 3500, 1730, 3840) > 30000, "upstream current");
+                Check(Difference(firstFrame, target, 2800, 1590, 2820, 1630, 3840) > 100, "ripples below the railing");
+                Check(Difference(assets.Background, target, 2550, 1500, 2730, 1840, 3840) == 0, "fixed bridge deck");
+                Check(Difference(assets.Background, target, 2870, 1580, 2920, 1780, 3840) == 0, "fixed bridge post");
+                Check(Difference(assets.Background, target, 2160, 1820, 3840, 2160, 3840) == 0, "fixed grass bank");
+            }
             if (tick % flag.FrameCount != 0)
                 Check(Difference(firstFrame, target, 1830, 702, 1988, 838, assets.Manifest.Width) > 100, "flag moves");
         }
         Check(seen.Count == guard.FrameCount, "all watchman poses used");
         renderer.Draw(target, cursors, sceneTick: loopTicks);
-        Check(target.AsSpan().SequenceEqual(firstFrame), "both layers loop back to the initial frame");
+        Check(target.AsSpan().SequenceEqual(firstFrame), "watchman, pennant and current loop back to the initial frame");
         renderer.Draw(target, cursors, drawAnimatedLayers: false);
         Check(target.AsSpan().SequenceEqual(assets.Background), "animation gate");
         var ui = new uint[OverlaySurface.Width * OverlaySurface.Height];
@@ -125,11 +134,11 @@ public static class TownArtworkTests
         Check(target[sample] != original, "centered 4:3 UI overlay is composited over widescreen art");
         Check(target[0] == assets.Background[0], "wide decorative edges stay outside the legacy UI plane");
         var retained = new ArtworkFrameBuffer(assets);
-        foreach (int tick in new[] { 0, 1, 2, 52, 188, 261, 264 })
+        foreach (int tick in new[] { 0, 1, 2, 52, 188, 189, 190, 261, 264 })
         {
-            if (tick == 1) Array.Fill(ui, 0x95002010u, OverlaySurface.Width * 155, OverlaySurface.Width * 170);
+            if (tick == 1) Array.Fill(ui, 0x95002010u, OverlaySurface.Width * 320, OverlaySurface.Width * 140);
             if (tick == 188) Array.Clear(ui);
-            bool animate = tick != 52;
+            bool animate = tick is not (52 or 190);
             bool showLabel = tick < 52;
             if (showLabel) retained.Invalidate(1025, 3);
             Span<uint> current = retained.Begin(ui, cursors, animate, (uint)tick);
@@ -158,7 +167,7 @@ public static class TownArtworkTests
             "quarter-dark dialogue overlay preserves an opaque black operation");
         OverlaySurface.Blend565(pixel, 0, 0x07e0, 128);
         Check(((pixel[0] >> 8) & 255) > 95, "half tint composites over the independent background");
-        return $"Packaged mercenary artwork loaded; four object regions, all flag cells, guard loop, independent animation timing and overlay math passed. Warmed HD scene + sample UI: {timer.Elapsed.TotalMilliseconds / 20:F2} ms/frame.";
+        return $"Packaged mercenary artwork loaded; four object regions, flag, guard, water, bridge and overlays passed. Warmed HD scene: {timer.Elapsed.TotalMilliseconds / 20:F2} ms/frame.";
     }
 
     private static int Difference(uint[] first, Span<uint> second, int left, int top, int right, int bottom, int stride)

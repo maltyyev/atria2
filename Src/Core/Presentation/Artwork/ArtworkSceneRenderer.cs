@@ -19,6 +19,7 @@ public sealed class ArtworkSceneRenderer
     internal void DrawLayers(Span<uint> target, ReadOnlySpan<int> animationCursors, bool drawAnimatedLayers, uint sceneTick)
     {
         ArtworkSceneManifest manifest = assets.Manifest;
+        if (drawAnimatedLayers) assets.Water?.Draw(target, sceneTick);
         for (int i = 0; i < assets.Layers.Length; i++)
         {
             ArtworkLayerManifest layer = assets.Layers[i].Manifest;
