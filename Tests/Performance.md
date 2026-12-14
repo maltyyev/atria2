@@ -131,3 +131,10 @@ Each delayed animation step can move the next deadline because the actor schedul
 To probe sensitivity, vary the wait between two values on consecutive frames. For seed 1, test 1 and 372 passes per millisecond with pairs (0,4), (1,5), (2,6), (3,7), (4,8), (5,5), (6,6), (7,7), (8,8), (5,13), (1,9), (3,11), (6,14), (7,15) and (9,17). With the wait budget all 30 runs recorded first damage at 1,100 ms. These short trials cover the opening hit. They cannot establish win rates or identical live outcomes.
 
 Use post-selection combat windows on the same iPhone. Sum CPU time, fresh frames and elapsed time separately before calculating rates. Check for skipped frames, late hits, delayed input, sound errors and slow HP loss frames. Check the menu, exploration and resuming play separately because they share the presenter.
+
+The Windows harness repeated the six-second trials in the order 14, 16, 16, 14, 14, 16. The build 16 presenter used the live encounter's wait budget. Both presenters also matched the 601-frame fixed-clock reference. The harness uses a software consumer and silent audio. It cannot measure iPhone battery use.
+
+| Presenter | Received / published | Fresh frames/s | Process CPU seconds per 100 s |
+| --- | ---: | ---: | ---: |
+| Build 14 | 699 / 710 | 38.81 | 96.21 |
+| Build 16 | 719 / 720 | 39.94 | 72.03 |
