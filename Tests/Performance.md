@@ -80,3 +80,21 @@ Build 13 on the iPhone 16 kept the same process on two returns from party select
 1. On party selection, switch to the Home Screen for at least ten seconds and return twice. Check that input and frame polling resume in the same session, including when an audio interruption begins without a matching end notification. Check music separately after an interruption ends.
 2. Finish a fight without interruptions. Check that the sounds accompany the hits, the music continues, and no effects linger beyond the scene. Check the host log for effect decode or playback errors.
 3. Compare both groups above and the Metal windows. Starting with build 14, synchronous effect time covers command submission and copying the first WAV for each voice. Playback runs on its own queue. Low submission times alone cannot establish audio latency or correct playback.
+
+#### iPhone 16 observations, December 14
+
+On iOS 27.2.1, one build 14 session resumed three times during combat and once on the world map. Each return produced new frames. The player confirmed that controls and sound worked. The host log contained no playback errors. Both battle autosaves succeeded. The fight awarded 44 XP and 4 gold. These were short interruptions of about two seconds each. A longer suspension during party selection remains a separate test.
+
+| Measurement | Build 13 | Build 14 |
+| --- | ---: | ---: |
+| HP loss intervals over 50 ms | 14 of 21 | 0 of 25 |
+| Longest HP loss interval, whole ms | 158 | 25 |
+| Max synchronous audio work on HP loss, ms | 135 | <1 |
+| Active combat sampled by Metal, seconds | 20.014 | 31.229 |
+| Fresh frames | 734 | 1,245 |
+| Fresh frames per second | 36.67 | 39.87 |
+| Metal intervals over 50 ms | 24 | 3 |
+| Longest Metal interval, ms | 151.19 | 62.78 |
+| Process CPU seconds per 100 active seconds | 88.95 | 100.90 |
+
+The managed timer spans suspension. Its longest interval outside HP loss was 3,262 ms in the interrupted run. Use the five active Metal windows for build 14 and the two post-selection combat windows for build 13. These exclude time in the background. CPU time covers all process threads and can exceed 100 seconds per 100 seconds elapsed. Repeat uninterrupted fights under matched conditions before attributing the CPU increase to a specific change or drawing conclusions about battery life.
