@@ -71,6 +71,7 @@ public static class CombatExecutionHostTests
         held.Add(0x19);
         var paused = host.OuterOpportunity();
         Check(paused.FrozenRenderRequired && host.Coordinator.NativePause, "Pause begins after the current actor pass.");
+        Check(host.PresentationWaitBudget(now) == int.MaxValue, "A frozen battle used a stale actor deadline.");
         int pumpCount = transport.Pumps, inputSamples = transport.Samples, reads = clockReads;
         held.Clear();
         host.FrozenRenderOpportunity();
@@ -88,6 +89,7 @@ public static class CombatExecutionHostTests
         held.Add(3);
         held.Add(9);
         var magic = host.OuterOpportunity();
+        Check(host.PresentationWaitBudget(now) == int.MaxValue, "Suppressed actors shortened a magic frame.");
         Check(magic.Actors is null && state.GetPartyInt(0, 192) == originalXp + 20 && transport.Samples == inputSamples + 1, "Active magic suppresses actors but retains sampled input and outer debug shortcut.");
         held.Clear();
         now = 1115;
@@ -97,6 +99,7 @@ public static class CombatExecutionHostTests
         byte[] snapshot = entry.Runtime.Actors.SelectMany(a => a.State.ToArray()).Concat(PartyCodec.Encode(state.Party)).Concat(state.Globals.SelectMany(v => BitConverter.GetBytes(v))).Concat(particleState.SelectMany(v => BitConverter.GetBytes(v))).Concat(CombatStatusCodec.Encode(host.Execution.Magic.GlobalStatus)).ToArray();
         var retained = new CombatExecutionHost(root, entry, state, random, bindings, input, () => -10000, new Transport(), () => now, now, 205, 3);
         Check(retained.Ui.Schedule.Period == 205 && retained.Execution.VisualDetail == 3, "A later battle receives retained E/R speed and Q/W detail rather than reinitializing application defaults.");
+        CheckWaitBudget(retained);
         return new(snapshot, transport.Pixels, random.State, random.Calls, transport.Presents);
         void CopyExtra()
         {
@@ -105,6 +108,25 @@ public static class CombatExecutionHostTests
                 Check(host.PresentCached(), "A completed frame must be available.");
             }
         }
+    }
+
+    /// <summary>Check the wait bound on a spent encounter after taking the replay snapshot.</summary>
+    private static void CheckWaitBudget(CombatExecutionHost host)
+    {
+        var actors = host.Execution.Runtime.Actors;
+        foreach (var image in actors) image.State.Active = 0;
+        var actor = actors[0].State;
+        actor.Active = 1;
+        actor.SpawnCondition = actor.JumpStage = 0;
+        actor.AnimationDeadline = 1010;
+        Check(host.PresentationWaitBudget(1000) == 9 && host.PresentationWaitBudget(1010) == 0,
+            "A display wait could overrun the next actor update.");
+        actor.JumpStage = 1;
+        actor.MovementDeadline = 1007;
+        actor.JumpAnimationDeadline = 1004;
+        Check(host.PresentationWaitBudget(1000) == 3, "Jump animation deadline ignored.");
+        actor.MovementDeadline = 1002;
+        Check(host.PresentationWaitBudget(1000) == 1, "Jump movement deadline ignored.");
     }
 
     private sealed record Snapshot(byte[] State, ushort[] Pixels, uint RandomState, ulong RandomCalls, int Presents);

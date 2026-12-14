@@ -98,3 +98,36 @@ On iOS 27.2.1, one build 14 session resumed three times during combat and once o
 | Process CPU seconds per 100 active seconds | 88.95 | 100.90 |
 
 The managed timer spans suspension. Its longest interval outside HP loss was 3,262 ms in the interrupted run. Use the five active Metal windows for build 14 and the two post-selection combat windows for build 13. These exclude time in the background. CPU time covers all process threads and can exceed 100 seconds per 100 seconds elapsed. Repeat uninterrupted fights under matched conditions before attributing the CPU increase to a specific change or drawing conclusions about battery life.
+
+### Build 15 checks
+
+Build 14 delivered 8.7% more fresh frames per second than build 13. Process CPU time per fresh frame rose from 24.25 to 25.31 ms. The build 14 combat loop ran 11,626,469 passes for 1,251 logical frames. The render deadline limits drawing to one frame per 25 ms at normal speed. The game can process input, AI and hits again before that deadline.
+
+Metal polls at 60 Hz. An extra poll of the previous frame could leave the presenter's event signalled. The next publication then returned immediately. Build 15 clears that signal under the frame lock before allowing the next poll. The existing 17 ms timeout still applies when polling stops. The mobile transport test issues repeated polls before publication with no subsequent consumer. It reproduced the failure on the old presenter.
+
+On Windows, a local harness ran SBATTL02 with seed 123, the two starting heroes, one opening input and silent audio. A second thread polled the iOS presenter at 60 Hz. Three six-second samples per implementation included CPU time for both threads. These figures describe the harness only.
+
+| Presenter | Fresh frames received | Publications under 1 ms | Process CPU seconds per 100 s |
+| --- | ---: | ---: | ---: |
+| Build 14 | 708 of 710 | 705 of 710 | 100.36 |
+| Build 15 | 720 of 720 | 8 of 720 | 62.38 |
+
+The 107 reference rows matched. A separate fixed-clock replay through both iOS presenters matched the seed 123 reference for 601 frames, both digests, team damage and 17,228 random calls. Live timing changes the number of actor passes and can change individual outcomes.
+
+On the iPhone 16, build 15 completed an uninterrupted world encounter. Three active windows totalled 29.933 s, 1,195 fresh frames and 20.325 CPU seconds. This gives 39.92 fresh frames/s and 67.90 CPU seconds per 100 s. Metal recorded one interval over 50 ms. All 24 managed HP loss intervals were 33 ms or shorter. The draw timer includes time waiting for the display.
+
+### Build 16 checks
+
+A separate timing experiment used the same SBATTL02 opening for 20 seeds at 372 passes per simulated millisecond, close to build 14's average. After a frame at time t, a simulated wait of W ms skipped the remaining passes at t and resumed at t + W. All three schedules produced 601 frames over 15 simulated seconds.
+
+| Simulated wait after alternating frames | First damage, ms | Mean party HP lost | Mean enemy HP lost |
+| --- | ---: | ---: | ---: |
+| None | 1,100 | 6.85 | 27.65 |
+| 4 and 12 ms | 1,150 | 7.50 | 25.15 |
+| 8 and 16 ms | 1,175 | 5.35 | 27.80 |
+
+Each delayed animation step can move the next deadline because the actor schedules it from the time it actually advances. Build 16 bounds the display wait by the nearest active animation or jump update, with one millisecond for clock rounding. Only the iOS presenter requests this budget. The combat loop clears the callback before experience allocation, including on exceptional exit.
+
+To probe sensitivity, vary the wait between two values on consecutive frames. For seed 1, test 1 and 372 passes per millisecond with pairs (0,4), (1,5), (2,6), (3,7), (4,8), (5,5), (6,6), (7,7), (8,8), (5,13), (1,9), (3,11), (6,14), (7,15) and (9,17). With the wait budget all 30 runs recorded first damage at 1,100 ms. These short trials cover the opening hit. They cannot establish win rates or identical live outcomes.
+
+Use post-selection combat windows on the same iPhone. Sum CPU time, fresh frames and elapsed time separately before calculating rates. Check for skipped frames, late hits, delayed input, sound errors and slow HP loss frames. Check the menu, exploration and resuming play separately because they share the presenter.

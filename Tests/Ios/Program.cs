@@ -139,6 +139,21 @@ using (var frames = new MobilePresenter())
     source.PresentCached(original, menu);
     Check(frames.CopyFrame(copy, out width, out height) > 0 && (width, height) == (4, 1),
         "A reshaped frame stayed invalid.");
+    // Simulate a display faster than the game. Polls before publication cannot acknowledge the next frame.
+    var pacing = System.Diagnostics.Stopwatch.StartNew();
+    for (int i = 0; i < 4; i++)
+    {
+        int seen = frames.CopyFrame(copy, out _, out _);
+        frames.CopyFrame(copy, out _, out _, seen);
+        source.Present(original);
+    }
+    Check(pacing.ElapsedMilliseconds >= 40, "Old display polls bypassed the next frame wait.");
+    int budgetReads = 0;
+    frames.WaitBudgetMilliseconds = () => { budgetReads++; return 0; };
+    source.Present([9, 7, 6, 5]);
+    Check(budgetReads == 1 && frames.CopyFrame(copy, out _, out _) > 0 && copy[0] == 9,
+        "An actor due immediately must still publish its frame.");
+    frames.WaitBudgetMilliseconds = null;
     frames.SetFrameSize(3, 2);
     Check(frames.CopyFrame(copy, out _, out _) == 0, "Resize exposed old pixels with new dimensions.");
 }

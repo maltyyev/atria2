@@ -83,6 +83,29 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     public CombatDispatchResult OuterOpportunity() => Coordinator.OuterOpportunity(sampleInputClock);
     public CombatDispatchResult FrozenRenderOpportunity() => Coordinator.FrozenRenderOpportunity();
     public bool PresentCached() => Coordinator.TryPresentCached();
+
+    /// <summary>Keep the next actor update reachable while the display consumes a completed frame.</summary>
+    public int PresentationWaitBudget(uint milliseconds)
+    {
+        if (Coordinator.NativePause || Execution.GlobalEffectBusy) return int.MaxValue;
+        var actors = Execution.Runtime.Actors;
+        int next = int.MaxValue;
+        for (int i = 0; i < actors.Count; i++)
+        {
+            var actor = actors[i].State;
+            if (actor.Active == 0 || actor.SpawnCondition != 0) continue;
+            if (actor.JumpStage != 0)
+            {
+                next = Math.Min(next, Math.Min(actor.MovementDeadline, actor.JumpAnimationDeadline));
+                if (actor.Motion == (int)CombatMotionKind.Idle) continue;
+            }
+            next = Math.Min(next, actor.AnimationDeadline);
+        }
+        // The clock truncates fractional milliseconds. Leave the last tick to the game thread.
+        long remaining = (long)next - unchecked((int)milliseconds) - 1;
+        return (int)Math.Clamp(remaining, 0, int.MaxValue);
+    }
+
     private uint SampleInputClock()
     {
         uint now = readClock();

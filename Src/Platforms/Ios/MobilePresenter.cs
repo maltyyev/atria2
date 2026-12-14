@@ -3,7 +3,7 @@ using Atria.Core.Contracts.Presentation;
 namespace Atria.Platforms.Ios;
 
 /// <summary>Owns copied BGRA frames and bounds the producer until the host copies the latest frame.</summary>
-public sealed class MobilePresenter : IFramePresenter, IDisposable
+public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDisposable
 {
     public const int MaximumPixels = 2560 * 1440;
     private readonly object sync = new();
@@ -12,6 +12,9 @@ public sealed class MobilePresenter : IFramePresenter, IDisposable
     private int width = 640, height = 480, sequence;
     private bool hasFrame;
     private object? lastToken;
+
+    /// <summary>A scene can request the game thread back before the next display poll.</summary>
+    public Func<int>? WaitBudgetMilliseconds { private get; set; }
 
     public void Resize(int width, int height) { }
     public void SetFrameSize(int width, int height)
@@ -42,13 +45,19 @@ public sealed class MobilePresenter : IFramePresenter, IDisposable
                 lastToken = token;
                 hasFrame = true;
             }
+            // A poll before this publication only saw the previous frame. Arm under the copy lock.
+            consumed.Reset();
         }
-        // Windows Present waits for v-sync; bound this producer even while iOS is suspended.
-        consumed.WaitOne(17);
+        // Sample after copying, outside the lock. Never wait beyond one 60 Hz display interval.
+        int budget = WaitBudgetMilliseconds?.Invoke() ?? 17;
+        if (budget > 0) consumed.WaitOne(Math.Min(17, budget));
     }
 
     /// <summary>Releases a producer waiting for a consumer so session shutdown can finish.</summary>
-    public void Wake() => consumed.Set();
+    public void Wake()
+    {
+        lock (sync) consumed.Set();
+    }
 
     /// <summary>Pass the last copied sequence to reuse the previous destination. Zero requests a full copy.</summary>
     public int CopyFrame(Span<uint> destination, out int w, out int h, int previousSequence = 0)

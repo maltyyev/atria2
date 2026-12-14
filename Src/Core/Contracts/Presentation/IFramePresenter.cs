@@ -1,6 +1,13 @@
 using Atria.Core.Game.Progression;
 namespace Atria.Core.Contracts.Presentation;
 
+/// <summary>Lets a scene limit a blocking presenter to the time left before its next update.</summary>
+public interface IFrameWaitLimiter
+{
+    /// <summary>Read on the game thread immediately before waiting. Null restores normal presentation.</summary>
+    Func<int>? WaitBudgetMilliseconds { set; }
+}
+
 /// <summary>
 /// Transfers complete 32-bit BGRA frames from the game thread to a platform presenter.
 /// <see cref="SetFrameSize"/> establishes the dimensions required by the next frame;

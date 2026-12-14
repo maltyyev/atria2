@@ -1,4 +1,5 @@
 using System.Text;
+using Atria.Core.Contracts.Presentation;
 using Atria.Core.Game;
 using Atria.Core.Game.Combat;
 using Atria.Core.Game.Progression;
@@ -124,7 +125,18 @@ public sealed partial class GameSession
                 () => preferencesStore!.Write(new(controls.Profile, settings, configuredSettingsBindings!, GameText.Current.Language))
             );
             host.Overlay = combatControls.Draw;
-            CombatFrameResult result = RunLegacyCombatDiagnostic(combat, transport);
+            CombatFrameResult result;
+            var limiter = presenter as IFrameWaitLimiter;
+            if (limiter is not null)
+                limiter.WaitBudgetMilliseconds = () => combat.PresentationWaitBudget(gate.Clock.Milliseconds);
+            try
+            {
+                result = RunLegacyCombatDiagnostic(combat, transport);
+            }
+            finally
+            {
+                if (limiter is not null) limiter.WaitBudgetMilliseconds = null;
+            }
 #if ATRIA_FRAME_STATS
             combat.Execution.Timings.Report();
 #endif
