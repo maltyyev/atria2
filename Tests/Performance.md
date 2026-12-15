@@ -259,6 +259,12 @@ The Windows touch harness used the same four attacks as above for 7.5 seconds wi
 
 A separate Windows harness used the staged iOS game assets, silent audio and 12 consecutive SBATTL02 starts. Each ran 2.5 simulated seconds. It held weak references to the combat host, entry, runtime, assets, mobile window and input router. A full compacting collection after every third disposal left zero of 72 targets alive by the end. The post-collection heap grew from 12,787,176 to 12,798,016 bytes between batches one and four. Forced collections were confined to the harness. This check excludes the full session, native audio, Swift and Metal.
 
+### Repeated HUD drawing on Windows
+
+The same 7.5 s touch replay with display waits ran against the staged iOS assets for seeds 1–6 and 123. Each control and instrumented pair matched on the frame/state digest, random calls and first damage at 1,575 ms. The probe used a separate 640×480 RGB565 surface with a constant starting color. It compared the output of a single `CombatHudRaster.Draw` across consecutive frames. The bottom 80 rows were identical in 2,089 of 2,093 comparisons. All four changes occurred in seed 4. This sample covers the opening attacks only.
+
+For timing, each logical frame repeated drawing 64 times with warm buffers. The median of the seven per-run means was 18.59 µs per draw. Copying 640×80 pixels into a second buffer took 3.12 µs. At 40 frames/s the difference amounts to about 0.62 ms per second on this PC, before cache invalidation and composition. These numbers exclude status advancement, the scene underneath the HUD and the native display path. Keep updating status deadlines and target selection in order. Defer caching until a device trace shows material cost.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
