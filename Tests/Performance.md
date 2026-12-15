@@ -297,6 +297,23 @@ An isolated follow-up counted calls to the jump forecast and measured effect loa
 
 In diagnostic builds, `CombatMemory.threadBytes` counts cumulative managed allocations on the game thread from combat runtime construction to reporting. Compare bytes per second and per pass alongside process-wide collections, fresh frames, CPU and long intervals. Build 19 lacks this byte counter. Its collection count provides the initial device comparison.
 
+### Build 20 on iPhone 16
+
+The two fights ran in one session on iOS 27.2.1. Both ended successfully with a committed save before and after combat. The player noticed no microstutters. The comparison uses only active combat windows, with CPU time summed across process threads relative to one core. See the [display windows](Ios/iPhone16.build20.csv), [stage totals and peaks](Ios/iPhone16.frames20.csv) and [managed counters](Ios/iPhone16.combat20.csv).
+
+| Build and fight | Seconds | Fresh frames/s | CPU | CPU ms/fresh frame | Gen 0 collections | Collections/s | Passes/logical frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 19 combined | 77.230 | 39.74 | 75.87% | 19.09 | 1,789 | 23.16 | 12,778 |
+| 20 first | 43.501 | 39.68 | 74.23% | 18.71 | 16 | 0.37 | 13,982 |
+| 20 second | 35.011 | 39.73 | 74.77% | 18.82 | 10 | 0.29 | 13,797 |
+| 20 combined | 78.512 | 39.70 | 74.47% | 18.76 | 26 | 0.33 | 13,899 |
+
+Collection frequency fell by 98.6%. Build 20 allocated 61.09 and 42.99 MiB on the game thread, averaging 1.33 MiB/s. The second fight ended with 364.77 MiB on the managed heap. Peak process RSS during combat rose from 374.88 to 379.45 MiB. Thermal state stayed at zero. Check memory over more reloads because less frequent collection changes when unreachable objects are reclaimed.
+
+Mean sampled stage time per pass fell from 1.453 to 1.305 µs. The loop ran 8.8% more passes per logical frame and 99.85% of samples shared the previous millisecond. The proportion of sampled actor updates calling the RNG changed from 58.1% to 40.0%. The input sequences and battle mix differ, so the observed 1.40 percentage point reduction in CPU needs more runs. Additional optimizations should measure which passes can actually be skipped.
+
+The game thread recorded 55 intervals with net HP loss, peaking at 38 and 35 ms. No game-thread interval exceeded 41 ms. The renderer saw six intervals over 50 ms (4.59/min, previously 3.88/min), with ten skipped sequences in each build. The 100.162 ms peak included 98.863 ms before callback entry and 1.068 ms waiting for Metal. All four combat windows with long peaks spent at least 97% of the peak interval outside draw callbacks. Every drawable request succeeded. These aggregates cannot associate individual renderer delays with hits.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
