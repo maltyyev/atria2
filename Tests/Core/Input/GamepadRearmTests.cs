@@ -53,10 +53,32 @@ public static class GamepadRearmTests
     {
         var legacy = ControlBindings.Parse(new byte[64]);
         InitialAttachmentAndReconnect(legacy);
+        StablePollingAndDisconnect(legacy);
         FocusResume(legacy);
         ProfileThresholdChanges(legacy);
         KeyboardAndTouchRemainAvailable(legacy);
         return "Gamepad rearm: attach, reconnect, focus, thresholds and independent inputs passed.";
+    }
+
+    /// <summary>Check the steady combat poll and distinguish assigned from unused controller slots.</summary>
+    private static void StablePollingAndDisconnect(ControlBindings legacy)
+    {
+        var pads = new Pads();
+        pads.Samples[0] = pads.Samples[3] = Neutral;
+        var window = new Window();
+        using var input = new InputRouter(ControlProfile.Defaults(legacy), legacy, pads) { InBattle = true };
+        input.Poll(window);
+        input.Poll(window);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 128; i++) input.Poll(window);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "Steady gamepad polling allocated memory.");
+
+        pads.Samples[3] = default;
+        input.Poll(window);
+        Check(!input.FocusPauseRequested, "An unused pad paused combat.");
+        pads.Samples[0] = default;
+        input.Poll(window);
+        Check(input.FocusPauseRequested, "Disconnecting the player's pad did not pause combat.");
     }
 
     private static void InitialAttachmentAndReconnect(ControlBindings legacy)

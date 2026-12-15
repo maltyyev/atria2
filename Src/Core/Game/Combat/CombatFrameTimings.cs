@@ -10,6 +10,7 @@ internal sealed class CombatFrameTimings
     private readonly Group damage = new(), other = new();
     private readonly long initialHeap = GC.GetTotalMemory(false);
     private readonly int initialCollections = GC.CollectionCount(0);
+    private readonly long initialThreadBytes = GC.GetAllocatedBytesForCurrentThread();
     private int[]? health;
     private long previous, drawing, audio, audioBeforeDraw, longestSound;
     private int soundId, collections;
@@ -118,7 +119,8 @@ internal sealed class CombatFrameTimings
     internal void Report()
     {
         static long Us(long ticks) => (long)(ticks * (1_000_000d / Stopwatch.Frequency));
-        Console.WriteLine($"CombatMemory startBytes={initialHeap} endBytes={GC.GetTotalMemory(false)} collections={GC.CollectionCount(0) - initialCollections}.");
+        long threadBytes = GC.GetAllocatedBytesForCurrentThread() - initialThreadBytes;
+        Console.WriteLine($"CombatMemory startBytes={initialHeap} endBytes={GC.GetTotalMemory(false)} collections={GC.CollectionCount(0) - initialCollections} threadBytes={threadBytes}.");
         Console.WriteLine($"CombatSamples passes={samples} sameMs={repeated} actorPasses={actorSamples} actorRng={randomPasses} windowUs={Us(window)} controlsUs={Us(focus)} musicUs={Us(music)} statusUs={Us(status)} inputUs={Us(input)} actorsUs={Us(actors)} hitsUs={Us(hits)}.");
         Console.WriteLine($"CombatRender frames={renders} composeUs={Us(composed)} presentUs={Us(handoff)}.");
         Console.WriteLine($"CombatIdle polls={idleWaits} budgetMs={idleBudget} waitedUs={Us(idleTicks)}.");

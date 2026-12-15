@@ -70,7 +70,8 @@ public sealed class CombatSceneDefinition
     {
         get;
     }
-    public int SummonSlotCount => Enumerable.Range(0, HeroCatalog.Count).Sum(index => HeroCatalog[index].SummonSlots);
+    /// <summary>The immutable hero catalog fixes the party offset for the lifetime of this scene.</summary>
+    public int SummonSlotCount { get; }
     public int RuntimeActorCount => checked(PartyStartIndex + HeroCatalog.Count);
     public int PartyStartIndex => Source.Count + SummonSlotCount;
     public HeroCatalog HeroCatalog
@@ -97,6 +98,8 @@ public sealed class CombatSceneDefinition
     public CombatSceneDefinition(CombatEntryRequest request, SodV2 source, HeroCatalog? heroCatalog = null)
     {
         HeroCatalog = heroCatalog ?? HeroCatalog.Default;
+        for (int i = 0; i < HeroCatalog.Count; i++)
+            SummonSlotCount = checked(SummonSlotCount + HeroCatalog[i].SummonSlots);
         Request = request;
         Source = source;
 

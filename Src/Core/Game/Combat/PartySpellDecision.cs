@@ -43,8 +43,7 @@ internal sealed class PartySpellDecision
 
         int best = -1, bestScore = 0;
         var commands = image.Binding!.Info.Commands;
-        bool needsManaSupply = !commands.Any(command => command.Category > 0 && command.Category <= actor.MagicRank
-            && command.ManaCost > 0 && command.ManaCost <= actor.Mana);
+        bool needsManaSupply = !HasAffordableSpell(commands, actor);
         for (int i = 0; i < commands.Count; i++)
         {
             var command = commands[i];
@@ -64,6 +63,19 @@ internal sealed class PartySpellDecision
             }
         }
         return best;
+    }
+
+    /// <summary>Check available spells without capturing the actor on every selection attempt.</summary>
+    private static bool HasAffordableSpell(IReadOnlyList<CombatCommand> commands, CombatActorState actor)
+    {
+        for (int i = 0; i < commands.Count; i++)
+        {
+            var command = commands[i];
+            if (command.Category > 0 && command.Category <= actor.MagicRank
+                && command.ManaCost > 0 && command.ManaCost <= actor.Mana)
+                return true;
+        }
+        return false;
     }
 
     public void Cast(int actorIndex, uint now) =>

@@ -508,7 +508,7 @@ public sealed class InputRouter : IDisposable
             else axisActivityBaselines[slot] = s;
             if (canReportActivity && (HasGamepadActivity(before, s) || axisActivity))
                 RecordInputActivity(InputSourceKind.Gamepad, slot);
-            if (before.Connected && !s.Connected && Profile.Players.Any(p => p.PadSlot == slot))
+            if (before.Connected && !s.Connected && IsAssignedPad(slot))
             {
                 FocusPauseRequested = true;
                 Clear();
@@ -609,6 +609,14 @@ public sealed class InputRouter : IDisposable
     private bool MeaningfulAxisDelta(short before, short after, int minimum) =>
         Math.Abs((int)after) >= Profile.DeadZone &&
         (Math.Abs((int)before) < Profile.DeadZone || Math.Abs((int)after - before) >= minimum);
+
+    /// <summary>Only disconnecting a controller assigned to a player requests a pause.</summary>
+    private bool IsAssignedPad(int slot)
+    {
+        foreach (var player in Profile.Players)
+            if (player.PadSlot == slot) return true;
+        return false;
+    }
 
     private bool HasGamepadActivity(PadSample before, PadSample after)
     {

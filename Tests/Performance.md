@@ -280,6 +280,23 @@ The same 7.5 s touch replay with display waits ran against the staged iOS assets
 
 For timing, each logical frame repeated drawing 64 times with warm buffers. The median of the seven per-run means was 18.59 µs per draw. Copying 640×80 pixels into a second buffer took 3.12 µs. At 40 frames/s the difference amounts to about 0.62 ms per second on this PC, before cache invalidation and composition. These numbers exclude status advancement, the scene underneath the HUD and the native display path. Keep updating status deadlines and target selection in order. Defer caching until a device trace shows material cost.
 
+### Build 20 allocation checks
+
+Build 19 prompted an allocation probe in the Windows replay. Each call to `OuterOpportunity` was bracketed with `GC.GetAllocatedBytesForCurrentThread()`. Sampled allocation types included a range iterator and compiler-generated closures. The party index used to sum every hero's summon slots on each read. The game now sums them once per scene. Controller polling and spell selection no longer capture the pad slot and actor in predicates. The selection rules, clocks, rendering and random call order are unchanged.
+
+The 7.5 s SBATTL02 replay used the staged iOS assets, silent sound effects, four attacks, 48 opportunities per ms, and alternating 5 and 13 ms display waits limited by actor deadlines. Each variant ran three times per seed in a fresh process per variant. The table shows the third run. Allocation totals include drawing passes and exclude allocations outside the measured calls.
+
+| Seed | Passes | Frames | Before | After | Reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 123 | 262,104 | 300 | 57.68 MiB | 13.55 MiB | 76.5% |
+| 4 | 260,701 | 300 | 49.67 MiB | 4.63 MiB | 90.7% |
+
+All six runs per seed agreed on the combined pixel and state digest, pass count, random calls and first damage at 1,575 ms. Input polling alone fell from 24 bytes per pass to zero in both final runs. Seed 123 still had 10,605 non-drawing passes allocating 880 bytes each. Both seeds showed occasional allocations near 2.4 MB. These observations concern temporary allocations on the PC. The live loop may spend saved CPU time on extra simulation passes.
+
+An isolated follow-up counted calls to the jump forecast and measured effect loads. Seed 123 ran 10,616 jump forecasts. All 10,604 passes allocating exactly 880 bytes in that run included a jump forecast. Seed 4 ran none. Both fights loaded effect 113 twice, each load allocating about 2.39 MB. Both digests matched the original runs. Investigate reusing preview state and sharing immutable effect data within a fight separately. Preserve random state, effect ownership and the forecast results.
+
+In diagnostic builds, `CombatMemory.threadBytes` counts cumulative managed allocations on the game thread from combat runtime construction to reporting. Compare bytes per second and per pass alongside process-wide collections, fresh frames, CPU and long intervals. Build 19 lacks this byte counter. Its collection count provides the initial device comparison.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

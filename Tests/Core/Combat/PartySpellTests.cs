@@ -131,6 +131,11 @@ public static class PartySpellTests
         Check(healing >= 0 && healer.Binding.Info.Commands[healing].ManaCost == 100, "affordable healing selected");
         policy.Cast(runtime.Scene.PartyStartIndex + 4, 2000);
         Check(policy.Select(runtime.Scene.PartyStartIndex + 4, 2001, out _) < 0, "cast cooldown");
+        // This path reads the party offset and checks the deadline on every simulation pass.
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 128; pass++)
+            Check(policy.Select(runtime.Scene.PartyStartIndex + 4, 2001, out _) < 0, "repeated cooldown");
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "cooldown and party lookup allocate on repeated passes");
         var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
         var controller = new CombatActorController(runtime, state, bindings, new(_ => false), new Effects(), random.Next)
         {
