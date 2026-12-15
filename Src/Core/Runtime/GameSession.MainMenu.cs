@@ -22,6 +22,9 @@ public sealed partial class GameSession
 
     private bool PresentMainMenu()
     {
+#if ATRIA_FRAME_STATS
+        if (benchmarkScene is not null) return false;
+#endif
         if (blockingControls || state.Mode is not (GameMode.MainMenu or GameMode.QuitConfirmation))
             return false;
         var size = window.ClientSize;

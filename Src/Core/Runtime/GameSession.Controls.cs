@@ -90,6 +90,14 @@ public sealed partial class GameSession
         if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
         controls?.Poll(window);
         PollMobileUi();
+#if ATRIA_FRAME_STATS
+        if (benchmarkScene is not null)
+        {
+            if (benchmarkCancelled || !host.Focused || controls?.FocusPauseRequested == true)
+                throw new OperationCanceledException("Combat benchmark interrupted.");
+            return;
+        }
+#endif
 
         if (controls?.FocusPauseRequested == true)
         {

@@ -255,6 +255,10 @@ public sealed partial class GameSession
             {
                 var pass = combat.OuterOpportunity();
                 outer++;
+#if ATRIA_FRAME_STATS
+                if (pass.LogicalFrameProduced && benchmarkScene is not null && BenchmarkFrame(combat, outer))
+                    return default;
+#endif
                 // Pump once after the display wait before deciding whether the simulation can rest.
                 if (afterRender && !pass.LogicalFrameProduced && waiter is not null)
                 {

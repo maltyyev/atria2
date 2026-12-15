@@ -237,6 +237,15 @@ public sealed partial class GameSession
     private void DispatchMobileUiCommand(MobileUiCommand command)
     {
         if (mobileUiSnapshot is not { } snapshot || command.ContextId != snapshot.ContextId) return;
+#if ATRIA_FRAME_STATS
+        if (command is { Action: MobileUiAction.Activate, TargetId: "diagnostic.benchmark" })
+        {
+            if (benchmarkScene is not null) benchmarkCancelled = true;
+            else if (snapshot.Scene == "main" && snapshot.ShowProfilesButton && CanChangeProfile)
+                benchmarkRequested = true;
+            return;
+        }
+#endif
         if (command.Action == MobileUiAction.CycleLanguage)
         {
             if (!snapshot.ShowLanguageButton) return;
@@ -266,6 +275,13 @@ public sealed partial class GameSession
             mobileOverlayOverride == MobileOverlayKind.Navigation || blockingControls || actions.Depth >= 0 || dialogueActive ||
             state.Mode is not (GameMode.World or GameMode.WorldEntry or GameMode.Dungeon));
         string scene = MobileScene(menuSnapshot, textRequest);
+#if ATRIA_FRAME_STATS
+        if (benchmarkScene is not null)
+        {
+            scene = benchmarkScene;
+            overlay = MobileOverlayKind.None;
+        }
+#endif
         string menuIdentity = MobileMenuIdentity(menuSnapshot);
         var contextKey = new MobileContextKey(
             state.Mode, scene, overlay, menuDirections, mobileModalIdentity, actions.Depth, actions.ContextType,
@@ -292,6 +308,9 @@ public sealed partial class GameSession
             && menuSnapshot?.Scene.StartsWith("settings.", StringComparison.Ordinal) != true
             && menuSnapshot?.Scene is not ("save" or "load" or "profiles" or "profileName");
         bool showProfiles = CanChangeProfile && menuSnapshot is null;
+#if ATRIA_FRAME_STATS
+        if (benchmarkScene is not null) showProfiles = false;
+#endif
         var content = new MobileContentKey(mobileUiContextId, GameText.Current, playerProfiles.Active.Name,
             showLanguage, showProfiles, menuSnapshot, textRequest, mobileUiNotice);
         if (mobileUiContent == content) return;

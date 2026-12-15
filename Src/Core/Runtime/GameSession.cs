@@ -245,6 +245,16 @@ public sealed partial class GameSession : IScriptEffects
             }
 
             host.Pump();
+#if ATRIA_FRAME_STATS
+            if (benchmarkRequested)
+            {
+                benchmarkRequested = false;
+                if (host.Focused && CanChangeProfile && window is IMobileUiChannel channel
+                    && mobileUiSnapshot is { Scene: "main", ShowProfilesButton: true })
+                    RunCombatBenchmark(channel);
+                continue;
+            }
+#endif
             if (!host.Focused)
             {
                 gate.Resume();

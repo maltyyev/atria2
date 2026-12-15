@@ -314,6 +314,18 @@ Mean sampled stage time per pass fell from 1.453 to 1.305 µs. The loop ran 8.8%
 
 The game thread recorded 55 intervals with net HP loss, peaking at 38 and 35 ms. No game-thread interval exceeded 41 ms. The renderer saw six intervals over 50 ms (4.59/min, previously 3.88/min), with ten skipped sequences in each build. The 100.162 ms peak included 98.863 ms before callback entry and 1.068 ms waiting for Metal. All four combat windows with long peaks spent at least 97% of the peak interval outside draw callbacks. Every drawable request succeeded. These aggregates cannot associate individual renderer delays with hits.
 
+### Temporary iPhone combat benchmark, starting with build 21
+
+Build both Core and the Swift host with `ATRIA_FRAME_STATS=1`. Launch AtriaProbe and tap **Бенчмарк · 75 с** in the top right of the initial main menu. The button disappears once a campaign starts. Leave the game in the foreground until the menu returns. **Стоп** or loss of focus cancels the sample. Read the app log after the menu returns.
+
+The timer starts on the first combat frame. The fixture uses EBAT916, seed 123, six automated level 10 heroes with form and magic rank 5, 1,000 MP per hero and nine enemies. Each fighter starts with 20,000 HP. An early victory starts a fresh round and excludes setup time. The fixture uses a separate game state and bypasses campaign scripts, saves, autosaves and rewards.
+
+1. Check for `Benchmark start`, `allies=6 enemies=9` and `Benchmark complete` with at least 75,000 active milliseconds. Discard cancelled runs. Check the 15-second samples for changes in aggregate HP, live fighters, logical frames and loop passes. Separate runs with multiple rounds.
+2. Use the `FrameStats scene=benchmark` windows and their stage and peak records for CPU per fresh frame, frame pacing, skips, peak RSS and thermal state. Exclude loading and menu windows. Read `CombatSamples`, `CombatRender`, `CombatWait`, `CombatIdle`, `CombatMemory` and both `CombatStats` groups for the same round. The last renderer window can arrive after the completion message.
+3. Establish a new phone baseline for this workload. Live scheduling changes the number of actor updates and random draws even with a fixed seed. Compare multiple full runs and retain the fixed-clock checks above for gameplay equivalence. Build 20 used a different, manually played encounter.
+
+**Required cleanup before completing optimization or shipping.** Remove `GameSession.Benchmark.cs`, all benchmark hooks and the `diagnostic.benchmark` command in GameSession, the Swift control, labels, timer, scene names and test-specific logs. Remove this temporary procedure and the local test harness. Review the changes since `e552a73` and run `git grep -in benchmark -- Src/Core/Runtime Src/Hosts/Ios`. Verify the startup menu in both profiling and ordinary builds.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

@@ -48,6 +48,10 @@ struct GameScreen: UIViewControllerRepresentable {
     private let modifierButton = NativeTouchButton(title: "B", accessibilityLabel: "", holds: true, compact: true)
     private let languageButton = NativeTouchButton(title: "", accessibilityLabel: "", compact: true)
     private let profilesButton = NativeTouchButton(title: "", accessibilityLabel: "")
+#if ATRIA_FRAME_STATS
+    /// Temporary control for the isolated combat test, available only in profiling builds.
+    private let benchmarkButton = NativeTouchButton(title: "", accessibilityLabel: "", compact: true)
+#endif
     private let navigationButtons = UIView()
     private let combatButtons = UIView()
     private let noticeView = UIView()
@@ -155,6 +159,14 @@ struct GameScreen: UIViewControllerRepresentable {
         view.addSubview(combatButtons)
         view.addSubview(languageButton)
         view.addSubview(profilesButton)
+#if ATRIA_FRAME_STATS
+        benchmarkButton.isHidden = true
+        benchmarkButton.onTap = { [weak self] in
+            guard let snapshot = self?.mobileSnapshot else { return }
+            self?.sendMobileCommand(contextId: snapshot.contextId, action: .activate, targetId: "diagnostic.benchmark")
+        }
+        view.addSubview(benchmarkButton)
+#endif
 
         for control in [dpad, stick, navigationButtons, combatButtons, languageButton] {
             control.isHidden = true
@@ -226,6 +238,10 @@ struct GameScreen: UIViewControllerRepresentable {
         mobileSnapshot = next
 #if ATRIA_FRAME_STATS
         renderer.stats.changeScene(next.scene)
+        let testing = next.scene == "benchmark" || next.scene == "benchmark.loading"
+        benchmarkButton.isHidden = !testing && !(next.scene == "main" && next.showProfilesButton)
+        let benchmarkTitle = testing ? "Стоп" : "Бенчмарк · 75 с"
+        benchmarkButton.updateTitle(benchmarkTitle, accessibilityLabel: benchmarkTitle)
 #endif
         if contextChanged || touchLayoutChanged { resetTouchControls(publishNeutral: true) }
         dpad.updateAccessibilityLabels(.init(up: next.labels.up, left: next.labels.left,
@@ -349,6 +365,10 @@ struct GameScreen: UIViewControllerRepresentable {
         let x = min(max(center.x - width / 2, safe.minX), safe.maxX - width)
         let y = min(max(center.y - height / 2, safe.minY), safe.maxY - height)
         profilesButton.frame = CGRect(x: x, y: y, width: width, height: height)
+#if ATRIA_FRAME_STATS
+        let testWidth = min(safe.width, mobileSnapshot?.scene == "main" ? 170 : 88)
+        benchmarkButton.frame = CGRect(x: safe.maxX - testWidth, y: safe.minY, width: testWidth, height: 48)
+#endif
     }
 
     /// Keeps native controls outside the protected 4:3 UI area while artwork uses a wider viewport.
@@ -447,6 +467,9 @@ struct GameScreen: UIViewControllerRepresentable {
         modifierButton.reset()
         languageButton.reset()
         profilesButton.reset()
+#if ATRIA_FRAME_STATS
+        benchmarkButton.reset()
+#endif
         resettingTouchControls = false
         if publishNeutral { sendTouchSample(force: true) }
     }
