@@ -227,6 +227,30 @@ The faster loop ran 62.8% more passes per logical frame. Of 129,033 samples, 128
 
 Four of the six long intervals and nine of the twelve skipped sequence numbers fell in window 13 of build 18, about 20–30 s into battle 2. The renderer polled 585 times in 10.002 s. Its p99 was 66.87 ms. Every other combat window in build 18 had a p99 at or below 34.03 ms. The game thread recorded no interval above 44 ms. The current renderer timer includes the gap between callbacks, copying the new frame, texture upload, drawable acquisition and waiting for Metal to finish. Track those times separately with the same frame sequence number to locate the stall. Check frame pacing across alternating runs before accepting this change as a battery or smoothness improvement.
 
+### Build 19 frame diagnostics
+
+With `ATRIA_FRAME_STATS=1`, each Swift window now has a `FrameStages` line and, when at least one fresh sequence completed, a `FramePeak` line. Match these to the immediately preceding `FrameStats` line. The peak covers the entire longest interval from the previous fresh Core sequence to the next, including intermediate polls and attempts that could not obtain a drawable. Timings are in microseconds. Scene changes, resizes and suspension reset the counters.
+
+| Field | Measured work |
+| --- | --- |
+| outsideUs, maxGapUs | Sum and longest single gap between the end of one poll and entry into the next draw callback, including normal display pacing |
+| inputUs | Snapshot refresh, controller sampling and error check |
+| copyUs | Managed bridge and copy of a changed frame |
+| uploadUs | Texture allocation or update and viewport refresh |
+| drawableUs, missing | Time obtaining render pass and drawable, and failed attempts |
+| encodeUs | Command buffer creation through commit |
+| waitUs | Main thread blocked awaiting command completion |
+| gpuUs | GPU execution within the command timeline. This overlaps CPU work and waiting. Zero can mean timestamps were unavailable. |
+
+Compare `maxGapUs` with normal callback cadence. A single large gap can span several display periods. Multiple ordinary callbacks during one long interval require checking sequence changes and drawable availability. The managed log adds `CombatMemory` with estimated managed heap bytes at combat runtime construction and reporting, and the change in generation 0 collection count. These measurements do not force a collection. Compare at matching points across reloads.
+
+Run the CPU-only check with Swift on Linux from the repository root.
+
+```sh
+swiftc -swift-version 6 -lm -D ATRIA_FRAME_STATS Src/Platforms/Ios/Swift/Sources/AtriaProbe/FramePath.swift Tests/Ios/FramePathChecks.swift -o /tmp/atria-frame-check
+/tmp/atria-frame-check
+```
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

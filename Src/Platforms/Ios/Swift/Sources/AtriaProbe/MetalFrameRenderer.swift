@@ -1,6 +1,9 @@
 import Foundation
 import MetalKit
 import NativeCore
+#if ATRIA_FRAME_STATS
+import QuartzCore
+#endif
 
 /// Owns the Metal pipeline and shared BGRA upload texture used to present C# frames.
 @MainActor final class MetalFrameRenderer: NSObject, MTKViewDelegate {
@@ -64,8 +67,24 @@ import NativeCore
 
     /// Poll input on every callback. Only upload new pixels and only redraw when needed.
     func draw(in view: MTKView) {
+#if ATRIA_FRAME_STATS
+        let started = CACurrentMediaTime()
+        var stamp = started
+        var path = FramePath()
+        func split() -> Double {
+            let now = CACurrentMediaTime()
+            defer { stamp = now }
+            return now - stamp
+        }
+#endif
         onFrame?()
+#if ATRIA_FRAME_STATS
+        path.input = split()
+#endif
         let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence)
+#if ATRIA_FRAME_STATS
+        path.copy = split()
+#endif
         if sequence > 0 && sequence != lastSequence {
             if texture?.width != Int(frameWidth) || texture?.height != Int(frameHeight) {
                 let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
@@ -87,12 +106,25 @@ import NativeCore
         }
         guard let texture else { return }
 #if ATRIA_FRAME_STATS
+        path.upload = split()
         var submitted = false
-        defer { stats.poll(sequence: lastSequence, width: texture.width, height: texture.height, submitted: submitted) }
+        defer {
+            stats.poll(sequence: lastSequence, width: texture.width, height: texture.height,
+                submitted: submitted, started: started, path: path)
+        }
 #endif
         guard needsPresentation else { return }
-        if let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-           let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: pass) {
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable else {
+#if ATRIA_FRAME_STATS
+            path.drawable = split()
+            path.missedDrawables = 1
+#endif
+            return
+        }
+#if ATRIA_FRAME_STATS
+        path.drawable = split()
+#endif
+        if let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: pass) {
             let viewport = drawableViewport
             encoder.setViewport(MTLViewport(originX: viewport.x, originY: viewport.y,
                 width: viewport.width, height: viewport.height, znear: 0, zfar: 1))
@@ -102,8 +134,17 @@ import NativeCore
             encoder.endEncoding()
             command.present(drawable)
             command.commit()
+#if ATRIA_FRAME_STATS
+            path.encode = split()
+#endif
             // Reuse the shared texture only after Metal has finished sampling it.
             command.waitUntilCompleted()
+#if ATRIA_FRAME_STATS
+            path.wait = split()
+            if command.gpuStartTime > 0 {
+                path.gpu = max(0, command.gpuEndTime - command.gpuStartTime)
+            }
+#endif
             if command.status == .completed {
                 needsPresentation = false
 #if ATRIA_FRAME_STATS
