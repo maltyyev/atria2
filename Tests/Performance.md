@@ -199,6 +199,34 @@ The original opening input at one pass per ms over 15 s matched both reference d
 
 Three pairs of Windows runs compared the updated loop with and without `ATRIA_FRAME_STATS`, alternating the first variant. Mean process CPU time was 3.15 s with timers and 3.25 s without. All six digests matched. This isolated harness uses a test transport and omits the native presentation callbacks. It detected no slowdown from the hooks it exercises. Run a separate device comparison to measure the full instrumentation cost.
 
+### Build 18 on iPhone 16, December 15
+
+The player repeated the same encounter twice in one build 18 session on iOS 27.2.1. Each fight finished with 44 XP and 4 gold. Both autosaves succeeded in each run. No pause or suspension interrupted active combat. Compare the [build 17 windows](Ios/iPhone16.build17.csv), [build 18 windows](Ios/iPhone16.build18.csv) and [game thread counters](Ios/iPhone16.combat17-18.csv). Use only rows where `scene=combat`. For pooled rates sum the counts and divide by the total time or frame count. The player made live decisions and the encounters had different durations.
+
+| Active combat | 17 | 18, battle 1 | 18, battle 2 | 18, pooled |
+| --- | ---: | ---: | ---: | ---: |
+| Sampled seconds | 38.487 | 19.620 | 42.412 | 62.032 |
+| Fresh Metal frames | 1,538 | 781 | 1,682 | 2,463 |
+| Fresh frames/s | 39.96 | 39.81 | 39.66 | 39.71 |
+| Process CPU seconds | 30.418 | 14.700 | 32.204 | 46.904 |
+| CPU seconds per 100 active seconds | 79.03 | 74.92 | 75.93 | 75.61 |
+| CPU ms per fresh frame | 19.78 | 18.82 | 19.15 | 19.04 |
+| Passes per logical frame | 8,222 | 13,471 | 13,341 | 13,382 |
+| Skipped sequence numbers | 1 | 2 | 10 | 12 |
+| Fresh frame intervals over 50 ms | 1 | 1 | 5 | 6 |
+| Longest fresh frame interval, ms | 50.21 | 88.39 | 128.14 | 128.14 |
+| Longest managed interval, whole ms | 40 | 41 | 44 | 44 |
+| Managed HP loss intervals over 50 ms | 0 of 30 | 0 of 19 | 0 of 46 | 0 of 65 |
+| Peak RSS observed in combat, MiB | 305.48 | 309.25 | 370.38 | 370.38 |
+
+Process CPU usage fell by 3.42 percentage points and CPU time per fresh frame fell by 3.71%. In a sensitivity check excluding the worst ten-second window, build 18 still used 76.00 CPU seconds per 100 s at 39.86 fresh frames/s. All reported thermal states were 0. Peak RSS spans the whole session, including the reload between fights. Check retained memory separately over repeated reloads. These traces do not measure battery discharge.
+
+The sum of sampled stage times divided by the sample count fell from 2.354 to 1.391 µs per pass (40.9%). Window and device work dropped from 992 to 277 ns per sample, scheduled input from 169 to 11 ns and music from 209 to 115 ns. Actor updates averaged 680 and 671 ns across all samples, including passes suppressed by magic. Their share rose from 28.9% to 48.3%. Timing and sampling overhead are included.
+
+The faster loop ran 62.8% more passes per logical frame. Of 129,033 samples, 128,843 shared the previous millisecond. Idle waiting accounted for 1.785 s across 149 calls, 2.88% of active time. The first fight spent 530 ms in those waits against 474 ms requested in aggregate. Check actual wake times against individual deadlines before widening the wait. Fixed-clock replays protect specific inputs and seeds. The live pass count still depends on available CPU time.
+
+Four of the six long intervals and nine of the twelve skipped sequence numbers fell in window 13 of build 18, about 20–30 s into battle 2. The renderer polled 585 times in 10.002 s. Its p99 was 66.87 ms. Every other combat window in build 18 had a p99 at or below 34.03 ms. The game thread recorded no interval above 44 ms. The current renderer timer includes the gap between callbacks, copying the new frame, texture upload, drawable acquisition and waiting for Metal to finish. Track those times separately with the same frame sequence number to locate the stall. Check frame pacing across alternating runs before accepting this change as a battery or smoothness improvement.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
