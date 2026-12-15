@@ -138,3 +138,35 @@ The Windows harness repeated the six-second trials in the order 14, 16, 16, 14, 
 | --- | ---: | ---: | ---: |
 | Build 14 | 699 / 710 | 38.81 | 96.21 |
 | Build 16 | 719 / 720 | 39.94 | 72.03 |
+
+#### iPhone 16 observations, December 15
+
+Compare the three `battle1` windows in each trace. Each run covered one uninterrupted world encounter on iOS 27.2.1. The player selected the party and finished the fight. Both saves before and after each encounter succeeded. Each fight awarded 44 XP and 4 gold.
+
+| Active combat | [Build 15](Ios/iPhone16.build15.csv) | [Build 16](Ios/iPhone16.build16.csv) |
+| --- | ---: | ---: |
+| Sampled seconds | 29.933 | 27.740 |
+| Fresh frames | 1,195 | 1,104 |
+| Fresh frames/s | 39.92 | 39.80 |
+| Process CPU seconds | 20.325 | 21.487 |
+| CPU seconds per 100 active seconds | 67.90 | 77.46 |
+| CPU ms per fresh frame | 17.01 | 19.46 |
+| Skipped frame sequences | 2 | 5 |
+| Metal intervals over 50 ms | 1 | 3 |
+| Longest Metal interval, ms | 57.56 | 68.83 |
+| Managed HP loss intervals over 50 ms | 0 of 24 | 0 of 22 |
+| Longest managed HP loss interval, whole ms | 33 | 43 |
+| Combat passes / logical frames | 8,708,929 / 1,199 | 8,863,988 / 1,111 |
+| Passes per logical frame | 7,263 | 7,978 |
+
+Build 16 used 9.56 more CPU seconds per 100 seconds than build 15. Each build 16 window exceeded the busiest build 15 window. The tighter wait bound can let the loop run more often. Passes per logical frame rose 9.8%. The logs lack actual wait durations and per-stage CPU costs, so the share attributable to the wait policy remains unknown.
+
+All three long intervals in build 16 were observed between fresh Metal completions. Neither managed group recorded an interval over 50 ms. Check presentation timing separately from hit processing. The measurements cover different live inputs and one fight per build. Retain the deadline guard while investigating the extra work.
+
+## Optimization plan
+
+1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
+2. **Reduce repeated work.** Check repeated input and music queries and unchanged HUD elements first. Preserve short taps, held input, audio timing, actor order and random calls. Measure the sequential result before evaluating parallel work.
+3. **Compare rendering options.** Profile CPU preparation, texture uploads and GPU completion separately. Check background animation and frame composition for work the GPU can handle without changing the picture.
+4. **Investigate multithreading.** Start with one measured bottleneck. Compare sequential resource decoding with a bounded background worker, then consider independent background preparation or saving immutable snapshots. Measure queue delay, copying, contention, memory pressure and cancellation during scene changes and suspension. Keep input ordering, AI, random state, hit resolution and scripts on the simulation thread. Increase worker count only while measurements show a benefit.
+5. **Verify each candidate.** Repeat matching fights and idle scenes at least three times per variant on the same phone, alternating variants. Compare CPU time per frame, fresh FPS, p95/p99, long intervals per minute, input latency, memory and thermal state. Measure energy separately during longer unplugged sessions under matched conditions. Keep a change only if the gain exceeds run-to-run variation and frame pacing, action timing, audio and visuals hold up. Run the fixed-clock combat reference, opening-hit timing probes, save/load and suspend/resume checks. Recheck Windows and Xbox for shared changes.
