@@ -1,0 +1,3 @@
+build,battle,opportunities,logicalFrames,displayWaits,zeroBudget,displayTimeouts,displayBudgetMs,displayWaitUs,idleWaits,idleBudgetMs,idleWaitUs,composeUs,presentUs,samples,sameMs,actorPasses,actorRng,windowUs,controlsUs,musicUs,statusUs,inputUs,actorsUs,hitsUs,hpLoss,hpLossOver50,hpLossMaxMs,other,otherOver50,otherMaxMs,startBytes,endBytes,collections
+19,1,16893992,1276,1276,147,419,10639,7186109,82,962,912535,139798,7952271,65736,65624,64158,37001,18603,7533,7740,7979,742,44942,5934,35,0,46,1240,0,43,197875568,195217440,759
+19,2,22514567,1808,1808,190,593,15680,10362636,163,1920,1850880,197919,11586583,87606,87481,84505,49399,25733,10442,10785,10799,1083,62575,7928,38,0,39,1769,0,44,360889040,187927424,1030

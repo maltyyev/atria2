@@ -251,6 +251,21 @@ swiftc -swift-version 6 -lm -D ATRIA_FRAME_STATS Src/Platforms/Ios/Swift/Sources
 /tmp/atria-frame-check
 ```
 
+### Build 19 on iPhone 16
+
+Both fights completed in the same session on iOS 27.2.1. Each had a successful autosave before and after combat. See the [display windows](Ios/iPhone16.build19.csv), [stage totals and peaks](Ios/iPhone16.frames19.csv) and [managed counters](Ios/iPhone16.combat19.csv). Match Swift rows by window number. Combat totals use active windows only. CPU includes all process threads and is normalized to one core.
+
+| Build and fight | Seconds | Fresh frames/s | CPU | CPU ms/fresh frame | Intervals >50 ms | Skipped sequences | Longest interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 18 combined | 62.032 | 39.71 | 75.61% | 19.04 | 6 | 12 | 128.14 ms |
+| 19 first | 31.924 | 39.72 | 76.74% | 19.32 | 3 | 6 | 92.65 ms |
+| 19 second | 45.306 | 39.75 | 75.26% | 18.93 | 2 | 4 | 85.94 ms |
+| 19 combined | 77.230 | 39.74 | 75.87% | 19.09 | 5 | 10 | 92.65 ms |
+
+Four windows captured a peak above 50 ms. Each spent 97.6% to 98.7% of that interval outside the draw callbacks. The 92.654 ms peak spanned sequences 1045 to 1049. The gap before callback entry was 91.454 ms, copying and upload took 0.141 ms combined and waiting for completion took 0.991 ms. No drawable acquisition failed. Across both fights the renderer waited 1.006 ms per fresh frame, with 0.476 ms of overlapping GPU execution. Defer additional texture buffers. The observations locate the gaps but do not identify what delayed callback entry.
+
+All 73 intervals with HP loss on the game thread took at most 46 ms. Across 39,408,559 passes, 1,789 generation 0 collections occurred (23.16/s). Estimated managed heap size went from 188.71 to 186.17 MiB in the first fight and from 344.17 to 179.22 MiB in the second. These snapshots give no allocation rate or pause duration. Measure temporary allocations in the hot loop separately. Peak process RSS reached 374.88 MiB. Thermal state stayed at zero.
+
 ### Additional scheduling and retention checks
 
 An offline experiment retried the idle decision on each changed clock millisecond as well as after rendering. In 101 SBATTL02 openings it skipped 268,978 of 1,515,101 passes, up from 201,952. Both digests, damage to each side, first damage time and random calls matched the reference for every seed.
