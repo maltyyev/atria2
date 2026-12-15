@@ -251,6 +251,14 @@ swiftc -swift-version 6 -lm -D ATRIA_FRAME_STATS Src/Platforms/Ios/Swift/Sources
 /tmp/atria-frame-check
 ```
 
+### Additional scheduling and retention checks
+
+An offline experiment retried the idle decision on each changed clock millisecond as well as after rendering. In 101 SBATTL02 openings it skipped 268,978 of 1,515,101 passes, up from 201,952. Both digests, damage to each side, first damage time and random calls matched the reference for every seed.
+
+The Windows touch harness used the same four attacks as above for 7.5 seconds with 12 opportunities per ms over 20 seeds. Retrying reduced the pass count by 2.89%. With alternating 5 and 13 ms display waits bounded by the actor deadlines, the reduction fell to 0.71% (1,301,661 to 1,292,361). The paired digests matched in both experiments. With the same waits, seed 123 and 320 opportunities per ms, four pairs with full input polling used median CPU times of 3.836 s for the existing loop and 3.883 s for the extra checks. The ranges overlapped and the mean moved in the opposite direction. The game keeps the single post-render check.
+
+A separate Windows harness used the staged iOS game assets, silent audio and 12 consecutive SBATTL02 starts. Each ran 2.5 simulated seconds. It held weak references to the combat host, entry, runtime, assets, mobile window and input router. A full compacting collection after every third disposal left zero of 72 targets alive by the end. The post-collection heap grew from 12,787,176 to 12,798,016 bytes between batches one and four. Forced collections were confined to the harness. This check excludes the full session, native audio, Swift and Metal.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
