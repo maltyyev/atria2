@@ -13,7 +13,7 @@ using Atria.Core.Runtime.Timing;
 namespace Atria.Platforms.Ios;
 
 /// <summary>Transports host input to the game thread without sharing physical and touch slots.</summary>
-public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySource, IMobileUiChannel
+public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySource, IMobileUiChannel, IInputWait
 {
     /// <summary>Number of independent physical controller slots.</summary>
     public const int PadCount = 4;
@@ -37,6 +37,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
     private volatile bool requestedFocus = true;
     private int focusReset;
     private volatile bool closed;
+    private bool inputSignalled;
     private bool wasFocused = true;
     private (int Width, int Height) size = (1280, 720);
 
@@ -111,6 +112,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
             if (!focused || uiSnapshot is null || state.ContextId != uiSnapshot.ContextId || state == lastTouchState) return;
             QueueTouchSample(touchChanges, touchState, state);
             lastTouchState = state;
+            SignalInput();
         }
     }
 
@@ -146,6 +148,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
                 if (uiSnapshot is { } current) touchChanges.Add(new(current.ContextId, 0, 0, MobileTouchButtons.None));
                 keys.Clear();
                 pointer.Clear();
+                SignalInput();
             }
         }
     }
@@ -161,6 +164,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
             QueueSample(padChanges[slot], pads[slot], sample);
             resyncPad[slot] = false;
             lastSubmitted[slot] = sample;
+            SignalInput();
         }
     }
 
@@ -193,11 +197,40 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
     {
         lock (sync)
         {
-            if (focused) keys.Enqueue((scan, down));
+            if (!focused) return;
+            keys.Enqueue((scan, down));
+            SignalInput();
         }
     }
     public void SubmitText(string value) { if (focused) text.Enqueue(value); }
-    public void SubmitPointer(int x, int y, bool down) { if (focused) pointer.Enqueue((x, y, down)); }
+    public void SubmitPointer(int x, int y, bool down)
+    {
+        lock (sync)
+        {
+            if (!focused) return;
+            pointer.Enqueue((x, y, down));
+            SignalInput();
+        }
+    }
+
+    /// <summary>Preserve a signal that arrived between polling the queues and beginning the wait.</summary>
+    public void WaitForInput(int milliseconds)
+    {
+        lock (sync)
+        {
+            if (!inputSignalled && focused && !closed && milliseconds > 0)
+                Monitor.Wait(sync, milliseconds);
+            inputSignalled = false;
+        }
+    }
+
+    // The session has one consumer. All producers already hold sync.
+    private void SignalInput()
+    {
+        inputSignalled = true;
+        Monitor.Pulse(sync);
+    }
+
     public void Pump()
     {
         Array.Clear(scans.Pressed);
@@ -233,10 +266,20 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         return result.ToString();
     }
 
-    public void RequestClose() => closed = true;
+    public void RequestClose()
+    {
+        lock (sync)
+        {
+            closed = true;
+            SignalInput();
+        }
+    }
 
     private void RecordActivity(InputSourceKind kind, int identity)
-        => lastInputActivity = new InputActivity(++inputSequence, kind, identity);
+    {
+        lastInputActivity = new InputActivity(++inputSequence, kind, identity);
+        SignalInput();
+    }
 
     private static void QueueSample(List<PadSample> changes, PadSample consumed, PadSample sample)
     {

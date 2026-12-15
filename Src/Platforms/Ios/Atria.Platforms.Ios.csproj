@@ -3,6 +3,7 @@
     <AssemblyName>Atria.Platforms.Ios</AssemblyName>
     <RootNamespace>Atria.Platforms.Ios</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(ATRIA_FRAME_STATS)' == '1'">$(DefineConstants);ATRIA_FRAME_STATS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Core/Atria.Core.csproj" />

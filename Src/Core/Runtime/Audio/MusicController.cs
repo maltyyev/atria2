@@ -40,12 +40,13 @@ public sealed class MusicController(IMusicTransport transport)
             return;
         }
 
-        if (transport.State == MusicPlaybackState.Unavailable)
+        MusicPlaybackState playback = transport.State;
+        if (playback == MusicPlaybackState.Unavailable)
         {
             return;
         }
 
-        if (transport.State != MusicPlaybackState.Stopped)
+        if (playback != MusicPlaybackState.Stopped)
         {
             if (CachedTrack == requestedTrack)
             {

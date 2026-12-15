@@ -142,9 +142,16 @@ public static class CombatTransportTests
         Check(!queue.Query(0x11), "Deferred transport cannot duplicate an actor-consumed key.");
         queue.Enqueue(new(53, 0x19, ScanInputEventKind.Down));
         queue.Enqueue(new(53, 0x19, ScanInputEventKind.Up));
+        queue.Enqueue(new(53, 0x1e, ScanInputEventKind.Down));
+        queue.Enqueue(new(53, 0x1e, ScanInputEventKind.Up));
         queue.BeginLogicalFrame(53);
-        queue.StopDeferringTaps();
+        queue.BeginLogicalFrame(53);
+        Check(!queue.Query(0x1e) && queue.Query(0x19), "Only deferred taps survive a second pass in the same millisecond.");
+        queue.Enqueue(new(54, 0x19, ScanInputEventKind.Down));
+        queue.Enqueue(new(54, 0x19, ScanInputEventKind.Up));
         queue.BeginLogicalFrame(54);
+        queue.StopDeferringTaps();
+        queue.BeginLogicalFrame(55);
         Check(!queue.Query(0x19), "Ending combat ownership discards an unconsumed deferred tap before XP/modal input.");
     }
 

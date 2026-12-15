@@ -72,6 +72,7 @@ public static class CombatExecutionHostTests
         var paused = host.OuterOpportunity();
         Check(paused.FrozenRenderRequired && host.Coordinator.NativePause, "Pause begins after the current actor pass.");
         Check(host.PresentationWaitBudget(now) == int.MaxValue, "A frozen battle used a stale actor deadline.");
+        Check(host.IdleWaitBudget(now) == 0, "Paused control polling cannot use a simulation wait.");
         int pumpCount = transport.Pumps, inputSamples = transport.Samples, reads = clockReads;
         held.Clear();
         host.FrozenRenderOpportunity();
@@ -90,6 +91,7 @@ public static class CombatExecutionHostTests
         held.Add(9);
         var magic = host.OuterOpportunity();
         Check(host.PresentationWaitBudget(now) == int.MaxValue, "Suppressed actors shortened a magic frame.");
+        Check(host.IdleWaitBudget(1112) == 2, "Magic cannot delay the next particle update.");
         Check(magic.Actors is null && state.GetPartyInt(0, 192) == originalXp + 20 && transport.Samples == inputSamples + 1, "Active magic suppresses actors but retains sampled input and outer debug shortcut.");
         held.Clear();
         now = 1115;
@@ -127,6 +129,31 @@ public static class CombatExecutionHostTests
         Check(host.PresentationWaitBudget(1000) == 3, "Jump animation deadline ignored.");
         actor.MovementDeadline = 1002;
         Check(host.PresentationWaitBudget(1000) == 1, "Jump movement deadline ignored.");
+
+        host.Ui.Schedule.CompleteLogicalRender(1000);
+        foreach (var image in actors)
+        {
+            image.State.SpawnCondition = 0;
+            Array.Clear(image.State.StatusBank);
+        }
+        actor.ActionFlags = (int)CombatActionFlags.Busy;
+        actor.DisplayedHealth = actor.Health;
+        actor.RecoverableHealth = actor.HitLatch = 0;
+        Check(host.IdleWaitBudget(1000) == 0, "A jump needs actor updates.");
+        actor.JumpStage = 0;
+        Check(host.IdleWaitBudget(1000) == 9, "A busy actor can wait until just before its update.");
+        actor.StatusBank[0].Deadline = 1005;
+        Check(host.IdleWaitBudget(1000) == 4, "An earlier status expiry must shorten idle time.");
+        actor.StatusBank[0].Deadline = 0;
+        actor.DisplayedHealth++;
+        Check(host.IdleWaitBudget(1000) == 0, "HP loss animation requires immediate passes.");
+        actor.DisplayedHealth--;
+        actor.ControlledBy = 0;
+        actor.ActionFlags = (int)CombatActionFlags.Moving;
+        Check(host.IdleWaitBudget(1000) == 0, "AI attack decisions need the original opportunities.");
+        actor.ActionFlags = (int)CombatActionFlags.Busy;
+        actor.SpawnCondition = 1;
+        Check(host.IdleWaitBudget(1000) == 0, "Wave counters must run on every opportunity.");
     }
 
     private sealed record Snapshot(byte[] State, ushort[] Pixels, uint RandomState, ulong RandomCalls, int Presents);

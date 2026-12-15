@@ -16,6 +16,8 @@ public sealed class ScheduledScanInput
     private readonly uint clockOffset;
     private uint resetThrough;
     private bool hasReset;
+    private bool hasFrameTaps;
+
     public ScheduledScanInput(uint messageClockMilliseconds, uint logicalClockMilliseconds, ScanCodeEdges edges)
     {
         clockOffset = unchecked(logicalClockMilliseconds - messageClockMilliseconds);
@@ -38,13 +40,12 @@ public sealed class ScheduledScanInput
 
     public void BeginLogicalFrame(uint scheduledMilliseconds)
     {
-        // Intentional short-tap preservation: one eligible logical opportunity, not an unlimited screen-crossing backlog.
-        for (int scan = 0; scan < pressed.Length; scan++)
+        // Ordinary taps last one opportunity. Only clear the bank after receiving one.
+        if (hasFrameTaps)
         {
-            if (!deferredTapPoll[scan])
-            {
-                pressed[scan] = false;
-            }
+            for (int scan = 0; scan < pressed.Length; scan++)
+                if (!deferredTapPoll[scan]) pressed[scan] = false;
+            hasFrameTaps = false;
         }
 
         while (pending.TryPeek(out var input) && unchecked((int)(scheduledMilliseconds - input.Time)) >= 0)
@@ -54,6 +55,7 @@ public sealed class ScheduledScanInput
             {
                 Array.Clear(keys);
                 Array.Clear(pressed);
+                hasFrameTaps = false;
                 edges.Reset();
             }
             else
@@ -62,6 +64,7 @@ public sealed class ScheduledScanInput
                 if (input.Kind == ScanInputEventKind.Down)
                 {
                     pressed[input.Scan] = true;
+                    if (!deferredTapPoll[input.Scan]) hasFrameTaps = true;
                 }
             }
         }
@@ -110,6 +113,7 @@ public sealed class ScheduledScanInput
     {
         Array.Clear(keys);
         Array.Clear(pressed);
+        hasFrameTaps = false;
         edges.Reset();
         resetThrough = resumedMilliseconds;
         hasReset = true;

@@ -34,6 +34,9 @@ public sealed class NativeCombatPresentationHost : ICombatPresentationHost, IDis
     private readonly NativeDialogueFrameHost frames;
     private readonly Action updateMusic, ensureFocusedLifecycle;
     private readonly CombatHeldInputSource held;
+#if ATRIA_FRAME_STATS
+    internal CombatFrameTimings? Timings { get; set; }
+#endif
     public CombatScanInput Input
     {
         get;
@@ -59,12 +62,18 @@ public sealed class NativeCombatPresentationHost : ICombatPresentationHost, IDis
     public void PumpEventsAndMusic()
     {
         frames.Pump();
+#if ATRIA_FRAME_STATS
+        if (Timings?.Sampling == true) Timings.WindowPolled();
+#endif
         ensureFocusedLifecycle();
         if (Closed || !Focused)
         {
             throw new InvalidOperationException("Combat focus lifecycle returned without an active window.");
         }
 
+#if ATRIA_FRAME_STATS
+        if (Timings?.Sampling == true) Timings.ControlsPolled();
+#endif
         updateMusic();
     }
 

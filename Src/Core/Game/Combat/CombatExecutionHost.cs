@@ -23,6 +23,9 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     private readonly ICombatPresentationHost presentation;
     private readonly Func<uint> readClock, sampleInputClock;
     private readonly CombatGlobalUiRaster uiRaster;
+#if ATRIA_FRAME_STATS
+    private readonly LegacyRandom random;
+#endif
     public CombatExecutionRuntime Execution
     {
         get;
@@ -74,6 +77,10 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             Ui.ShowConsumedItemNotice(item);
         });
         Execution.VisualDetail = initialVisualDetail;
+#if ATRIA_FRAME_STATS
+        this.random = random;
+        if (presentation is NativeCombatPresentationHost native) native.Timings = Execution.Timings;
+#endif
         Coordinator = new(this, schedule);
         sampleInputClock = SampleInputClock;
         //4083d0 displays rank45acfc (413930 initializes3) before its first outer iteration.
@@ -106,19 +113,80 @@ public sealed class CombatExecutionHost : ICombatSerialHost
         return (int)Math.Clamp(remaining, 0, int.MaxValue);
     }
 
+    /// <summary>After the first pass following a render, wait only while the actors have no decisions to make.</summary>
+    public int IdleWaitBudget(uint milliseconds)
+    {
+        if (Coordinator.Completed || Coordinator.NativePause) return 0;
+        int next = unchecked((int)Ui.Schedule.Deadline);
+        bool magic = Execution.GlobalEffectBusy;
+        var actors = Execution.Runtime.Actors;
+        for (int i = 0; i < actors.Count; i++)
+        {
+            var actor = actors[i].State;
+            next = EarlierExpiry(next, actor.StatusBank);
+            if (magic) continue;
+            if (actor.SpawnCondition != 0) return 0;
+            if (actor.Active == 0) continue;
+            // Moving AI can roll even when its attack timer is in the future.
+            bool playerIdle = actor.ControlledBy != 0 && actor.ActionFlags == 0 && actor.Motion == (int)CombatMotionKind.Idle;
+            if ((!playerIdle && actor.ActionFlags < 2) || (actor.ActionFlags & (int)CombatActionFlags.CanChain) != 0
+                || actor.JumpStage != 0 || actor.HitLatch != 0 || actor.DisplayedHealth > actor.Health)
+                return 0;
+            if (actor.RecoverableHealth > 0) next = Math.Min(next, actor.HealthRecoveryDeadline);
+            next = Math.Min(next, actor.AnimationDeadline);
+        }
+        next = EarlierExpiry(next, Execution.Magic.GlobalStatus);
+        return (int)Math.Clamp((long)next - unchecked((int)milliseconds) - 1, 0, 17);
+
+        static int EarlierExpiry(int next, ReadOnlySpan<CombatStatusSlot> slots)
+        {
+            foreach (var slot in slots)
+                if (slot.Deadline != 0) next = Math.Min(next, slot.Deadline);
+            return next;
+        }
+    }
+
     private uint SampleInputClock()
     {
         uint now = readClock();
         Execution.AdvanceStatuses(now);
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.Sampling) Execution.Timings.StatusUpdated();
+#endif
         presentation.BeginInputSample(now);
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.Sampling) Execution.Timings.InputSampled(now, Coordinator.LastSampledMilliseconds, random);
+#endif
         return now;
     }
 
-    void ICombatSerialHost.PumpEventsAndMusic() => presentation.PumpEventsAndMusic();
+    void ICombatSerialHost.PumpEventsAndMusic()
+    {
+#if ATRIA_FRAME_STATS
+        Execution.Timings.BeginPass();
+#endif
+        presentation.PumpEventsAndMusic();
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.Sampling) Execution.Timings.PumpFinished();
+#endif
+    }
     bool ICombatSerialHost.ActiveMagic => Execution.GlobalEffectBusy;
 
-    CombatFrameResult ICombatSerialHost.ActorPass(uint now) => Execution.AdvanceActors(now);
-    void ICombatSerialHost.HitPass(uint now) => Execution.AdvanceHits(now);
+    CombatFrameResult ICombatSerialHost.ActorPass(uint now)
+    {
+        var result = Execution.AdvanceActors(now);
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.Sampling) Execution.Timings.ActorsUpdated(random);
+#endif
+        return result;
+    }
+    void ICombatSerialHost.HitPass(uint now)
+    {
+        Execution.AdvanceHits(now);
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.Sampling) Execution.Timings.HitsChecked();
+#endif
+    }
     void ICombatSerialHost.ProcessDebugHeldKeys(uint now)
     {
         if (input.Modern is null)
@@ -148,6 +216,9 @@ public sealed class CombatExecutionHost : ICombatSerialHost
 
     void ICombatSerialHost.PresentCachedFrame()
     {
+#if ATRIA_FRAME_STATS
+        Execution.Timings.BeginPresent();
+#endif
         presentation.Present(Execution.CachedFrame.Span);
 #if ATRIA_FRAME_STATS
         Execution.Timings.EndDraw(Execution.Runtime.Actors);

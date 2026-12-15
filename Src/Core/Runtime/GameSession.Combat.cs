@@ -1,5 +1,6 @@
 using System.Text;
 using Atria.Core.Contracts.Presentation;
+using Atria.Core.Contracts.Window;
 using Atria.Core.Game;
 using Atria.Core.Game.Combat;
 using Atria.Core.Game.Progression;
@@ -230,11 +231,14 @@ public sealed partial class GameSession
     private CombatFrameResult RunLegacyCombatDiagnostic(CombatExecutionHost combat, NativeCombatPresentationHost transport)
     {
         ulong outer = 0, frozen = 0;
+        var waiter = window as IInputWait;
+        bool afterRender = false;
         while (!combat.Coordinator.Completed)
         {
             CheckLifetime();
             if (combat.Coordinator.NativePause)
             {
+                afterRender = false;
                 var current = transport.RefreshFrozenInput();
                 PollSessionInput();
                 CheckLifetime();
@@ -249,8 +253,24 @@ public sealed partial class GameSession
             }
             else
             {
-                combat.OuterOpportunity();
+                var pass = combat.OuterOpportunity();
                 outer++;
+                // Pump once after the display wait before deciding whether the simulation can rest.
+                if (afterRender && !pass.LogicalFrameProduced && waiter is not null)
+                {
+                    int budget = combat.IdleWaitBudget(gate.Clock.Milliseconds);
+                    if (budget > 0)
+                    {
+#if ATRIA_FRAME_STATS
+                        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+                        waiter.WaitForInput(budget);
+#if ATRIA_FRAME_STATS
+                        combat.Execution.Timings.IdleWait(start, budget);
+#endif
+                    }
+                }
+                afterRender = pass.LogicalFrameProduced;
             }
         }
 

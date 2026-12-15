@@ -1,5 +1,6 @@
 #if ATRIA_FRAME_STATS
 using System.Diagnostics;
+using Atria.Core.Game.Exploration;
 
 namespace Atria.Core.Game.Combat;
 
@@ -10,6 +11,65 @@ internal sealed class CombatFrameTimings
     private int[]? health;
     private long previous, drawing, audio, audioBeforeDraw, longestSound;
     private int soundId, collections;
+    private long stamp, window, focus, music, status, input, actors, hits, composed, handoff, presenting;
+    private int countdown, samples, actorSamples, randomPasses, repeated, renders;
+    private ulong initialCalls;
+    private long idleTicks, idleBudget;
+    private int idleWaits;
+    internal bool Sampling { get; private set; }
+
+    internal void IdleWait(long start, int milliseconds)
+    {
+        idleTicks += Stopwatch.GetTimestamp() - start;
+        idleBudget += milliseconds;
+        idleWaits++;
+    }
+
+    /// <summary>Use an odd stride to sample both phases of the alternating music update.</summary>
+    internal void BeginPass()
+    {
+        Sampling = --countdown <= 0;
+        if (!Sampling) return;
+        countdown = 257;
+        samples++;
+        stamp = Stopwatch.GetTimestamp();
+    }
+
+    private long Split()
+    {
+        long now = Stopwatch.GetTimestamp(), ticks = now - stamp;
+        stamp = now;
+        return ticks;
+    }
+
+    internal void WindowPolled() => window += Split();
+    internal void ControlsPolled() => focus += Split();
+    internal void PumpFinished() => music += Split();
+    internal void StatusUpdated() => status += Split();
+
+    internal void InputSampled(uint now, uint previousSample, LegacyRandom random)
+    {
+        input += Split();
+        if (now == previousSample) repeated++;
+        initialCalls = random.Calls;
+    }
+
+    internal void ActorsUpdated(LegacyRandom random)
+    {
+        actors += Split();
+        actorSamples++;
+        if (random.Calls != initialCalls) randomPasses++;
+    }
+
+    internal void HitsChecked() => hits += Split();
+
+    internal void BeginPresent()
+    {
+        if (drawing == 0) return;
+        presenting = Stopwatch.GetTimestamp();
+        composed += presenting - drawing;
+        renders++;
+    }
 
     internal void Sound(int id, long started)
     {
@@ -30,6 +90,7 @@ internal sealed class CombatFrameTimings
     {
         if (drawing == 0) return; // Cached presentation without a logical update.
         long end = Stopwatch.GetTimestamp();
+        handoff += end - presenting;
         int currentCollections = GC.CollectionCount(0);
         health ??= new int[actors.Count];
         bool lostHealth = false;
@@ -54,6 +115,10 @@ internal sealed class CombatFrameTimings
 
     internal void Report()
     {
+        static long Us(long ticks) => (long)(ticks * (1_000_000d / Stopwatch.Frequency));
+        Console.WriteLine($"CombatSamples passes={samples} sameMs={repeated} actorPasses={actorSamples} actorRng={randomPasses} windowUs={Us(window)} controlsUs={Us(focus)} musicUs={Us(music)} statusUs={Us(status)} inputUs={Us(input)} actorsUs={Us(actors)} hitsUs={Us(hits)}.");
+        Console.WriteLine($"CombatRender frames={renders} composeUs={Us(composed)} presentUs={Us(handoff)}.");
+        Console.WriteLine($"CombatIdle polls={idleWaits} budgetMs={idleBudget} waitedUs={Us(idleTicks)}.");
         damage.Report("hpLoss");
         other.Report("other");
     }

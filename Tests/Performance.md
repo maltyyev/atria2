@@ -163,6 +163,42 @@ Build 16 used 9.56 more CPU seconds per 100 seconds than build 15. Each build 16
 
 All three long intervals in build 16 were observed between fresh Metal completions. Neither managed group recorded an interval over 50 ms. Check presentation timing separately from hit processing. The measurements cover different live inputs and one fight per build. Retain the deadline guard while investigating the extra work.
 
+### Build 17 combat profile
+
+Build 17 adds stage timers to the build 16 loop when `ATRIA_FRAME_STATS=1`. The [iPhone 16 trace](Ios/iPhone16.build17.csv) contains a 38.487 s encounter with 1,538 fresh Metal frames (39.96/s), 30.418 process CPU seconds (79.03% of one core) and one Metal interval over 50 ms. All 30 managed HP loss intervals took at most 35 ms. Build 16 measured 77.46% in a different fight. One live run per build cannot isolate diagnostic overhead.
+
+The game thread took a timestamp at each stage of one in 257 passes. This odd stride samples both phases of the music controller. Each percentage below uses the sum of sampled stage durations. These elapsed times include timestamp costs, synchronization and scheduling. The CPU column in the trace covers the entire process. Drawing and waits are measured separately.
+
+| Stage | Sampled µs | Share |
+| --- | ---: | ---: |
+| Window pump, device polling, input routing and UI snapshot | 48,925 | 42.16% |
+| Focus and combat controls | 5,024 | 4.33% |
+| Music | 10,304 | 8.88% |
+| Clock and status expiry | 5,791 | 4.99% |
+| Scheduled input | 8,350 | 7.20% |
+| Actor updates including AI and animation | 33,536 | 28.90% |
+| Hit checks | 4,113 | 3.54% |
+
+There were 12,670,850 passes for 1,541 logical frames. Of 49,303 samples, 49,172 shared the preceding millisecond. Actor updates ran in 46,766 samples and advanced the random stream in 29,510. Magic suppresses actor and hit work. Even before an attack becomes eligible, a moving bandit can draw a random number. Pending waves and displayed HP also depend on pass count.
+
+Composition took 115,675 µs. Presentation took 9,422,209 µs including 8,740,505 µs waiting for the consumer. Of 1,541 waits, 149 had zero budget and 520 reached their timeout. The total requested budget was 12,786 ms. The remaining presentation time includes overlay rendering, conversion and copying.
+
+### Reducing redundant work
+
+The input router compares physical states after polling the devices. It processes edges when a state changed or a down/up tap was recorded. Scheduled scan codes need expiry work only after ordinary taps. The music controller reads the transport state once on its active phase.
+
+On iOS the loop checks for idle time once after the first non-rendering pass following a new frame. This gives queued inputs a chance to run after presentation. Global magic suspends actor and hit processing. Otherwise the loop stays active for AI decisions, movement, chains, jumps, spawns, pending hits and falling HP bars. During a quiet animation it can wait up to 17 ms, leaving one clock tick before the earliest frame, animation, recovery or status deadline. New input, focus loss and shutdown signal the waiting thread. Windows and Xbox retain their existing scheduling.
+
+The standard combat baseline now also simulates idle waits for seed 123, verifies that it skipped opportunities and compares both digests, damage, first damage time and random calls. This check runs without adding rows to the CSV.
+
+On Windows a separate harness drove SBATTL02, both starting heroes, seed 123, 320 passes per simulated ms for 5 s. It used MobileWindow, InputRouter, scheduled scan codes, silent audio and touch attacks at 2, 1371, 2940 and 3767 ms. The mean CPU time of two fully polled runs at 1.6 million passes fell from 6.20 to 2.91 s with the input changes. A real-time loop can spend that saving on more passes.
+
+Simulating the additional wait reduced 1,600,000 passes to 1,453,174. All 200 frames and sampled states matched, including first damage at 1,575 ms and 1,891,567 random calls. Limiting the entire loop to one pass per ms changed the digest and left 7,594 calls. A further 20 seeds at 12 passes per ms over 7.5 s matched all 6,000 frames and sampled states with 1,690,920 of 1,800,000 passes.
+
+The original opening input at one pass per ms over 15 s matched both reference digests, first damage, damage to each team and random calls for seeds 1–100 and 123. This simulation skipped 201,952 of 1,515,101 opportunities (13.33%). The normal CSV check exercises the additional wait for seed 123 only.
+
+Three pairs of Windows runs compared the updated loop with and without `ATRIA_FRAME_STATS`, alternating the first variant. Mean process CPU time was 3.15 s with timers and 3.25 s without. All six digests matched. This isolated harness uses a test transport and omits the native presentation callbacks. It detected no slowdown from the hooks it exercises. Run a separate device comparison to measure the full instrumentation cost.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

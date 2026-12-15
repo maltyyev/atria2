@@ -19,6 +19,8 @@ public static class MusicTests
         controller.Update(2);
         controller.Update(1);
         Equal(transport, "play1"); // Every other call is ignored, current playing track retained.
+        if (transport.StateReads != 2)
+            throw new Exception("Each active music update must query playback state exactly once.");
         controller.Update(2);
         controller.Update(2);
         Equal(transport, "play1,stop,play2");
@@ -122,7 +124,13 @@ public static class MusicTests
 
     private sealed class TraceTransport : IMusicTransport
     {
-        public MusicPlaybackState State { get; set; } = MusicPlaybackState.Stopped;
+        private MusicPlaybackState state = MusicPlaybackState.Stopped;
+        public int StateReads { get; private set; }
+        public MusicPlaybackState State
+        {
+            get { StateReads++; return state; }
+            set => state = value;
+        }
         public List<string> Calls { get; } = [];
 
         public void Stop()

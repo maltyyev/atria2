@@ -474,15 +474,8 @@ public sealed class InputRouter : IDisposable
         wasFocused = focused;
         if (focused)
         {
-            for (int i = 0; i < KeyCount; i++)
-            {
-                held[i] = keys[i];
-            }
-
-            for (int i = 0; i < MouseButtonCount; i++)
-            {
-                held[MouseTokenStart + i] = mouse[i];
-            }
+            keys[..KeyCount].CopyTo(held);
+            mouse[..MouseButtonCount].CopyTo(held.AsSpan(MouseTokenStart));
         }
 
         for (int slot = 0; slot < PadCount; slot++)
@@ -533,6 +526,17 @@ public sealed class InputRouter : IDisposable
         if (focused && !resumed && mobileChannel is not null)
             while (mobileChannel.TryDequeueTouchState(out var touch)) ApplyMobileTouchState(touch);
 
+        // A down/up pair can leave the same held state. Always process its tap once.
+        if (!held.AsSpan().SequenceEqual(previous) || pressed.Contains(true) || mousePressed.Contains(true))
+            UpdateEdges(pressed, mousePressed, focused, resumed, now);
+
+        if (hasActivityCandidate)
+            SetInputSource(activityCandidate.Kind, activityCandidate.Identity);
+    }
+
+    /// <summary>Apply physical key transitions after device polling, including releases of blocked buttons.</summary>
+    private void UpdateEdges(ReadOnlySpan<bool> pressed, ReadOnlySpan<bool> mousePressed, bool focused, bool resumed, long now)
+    {
         for (int i = 0; i < held.Length; i++)
         {
             if (blocked[i])
@@ -564,9 +568,6 @@ public sealed class InputRouter : IDisposable
                 repeat[i] = 0;
             }
         }
-
-        if (hasActivityCandidate)
-            SetInputSource(activityCandidate.Kind, activityCandidate.Identity);
     }
 
     private void ReportTokenSource(int token)

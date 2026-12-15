@@ -35,6 +35,18 @@ if (args.Length == 1 && args[0] == "--mobile-handoff")
 var window = new MobileWindow();
 var down = new PadSample(true, (ushort)(GamepadButtons.A | GamepadButtons.LeftThumb | GamepadButtons.RightThumb), 12, 34, 123, -456, 789, -1024);
 var up = down with { Buttons = 0 };
+// A signal before the wait must survive. A signal during the wait must release the lock for the producer.
+var waiting = new MobileWindow();
+waiting.SubmitKey(30, true);
+Check(Task.Run(() => waiting.WaitForInput(5000)).Wait(1000), "Lost input between poll and wait.");
+waiting.Pump();
+Check(waiting.ScanPressed[30], "Waking the worker consumed the key.");
+var asleep = Task.Run(() => waiting.WaitForInput(5000));
+Check(!asleep.Wait(25), "A previous wake bypassed the next wait.");
+waiting.SubmitPad(0, down);
+Check(asleep.Wait(1000) && waiting.Read(0) == down, "A controller change did not wake the worker.");
+waiting.RequestClose();
+Check(Task.Run(() => waiting.WaitForInput(5000)).Wait(1000), "A stopped window waited for input.");
 window.SubmitPad(1, down);
 window.SubmitPad(1, up);
 Check(window.Read(1) == down && window.Read(1) == up, "Short controller edge or full sample was lost.");

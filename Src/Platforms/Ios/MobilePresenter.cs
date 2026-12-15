@@ -12,9 +12,30 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     private int width = 640, height = 480, sequence;
     private bool hasFrame;
     private object? lastToken;
+    private Func<int>? waitBudget;
 
     /// <summary>A scene can request the game thread back before the next display poll.</summary>
-    public Func<int>? WaitBudgetMilliseconds { private get; set; }
+    public Func<int>? WaitBudgetMilliseconds
+    {
+        private get => waitBudget;
+        set
+        {
+#if ATRIA_FRAME_STATS
+            if (value is null && waitBudget is not null)
+            {
+                long us = (long)(waitTicks * (1_000_000d / System.Diagnostics.Stopwatch.Frequency));
+                Console.WriteLine($"CombatWait polls={polls} zero={zero} expired={expired} budgetMs={budgetMs} waitedUs={us}.");
+                polls = zero = expired = 0;
+                budgetMs = waitTicks = 0;
+            }
+#endif
+            waitBudget = value;
+        }
+    }
+#if ATRIA_FRAME_STATS
+    private int polls, zero, expired;
+    private long budgetMs, waitTicks;
+#endif
 
     public void Resize(int width, int height) { }
     public void SetFrameSize(int width, int height)
@@ -49,8 +70,21 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
             consumed.Reset();
         }
         // Sample after copying, outside the lock. Never wait beyond one 60 Hz display interval.
-        int budget = WaitBudgetMilliseconds?.Invoke() ?? 17;
-        if (budget > 0) consumed.WaitOne(Math.Min(17, budget));
+        int budget = Math.Min(17, WaitBudgetMilliseconds?.Invoke() ?? 17);
+#if ATRIA_FRAME_STATS
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        bool timedOut = budget > 0 && !consumed.WaitOne(budget);
+#if ATRIA_FRAME_STATS
+        if (WaitBudgetMilliseconds is not null)
+        {
+            waitTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+            budgetMs += budget;
+            polls++;
+            if (budget <= 0) zero++;
+            if (timedOut) expired++;
+        }
+#endif
     }
 
     /// <summary>Releases a producer waiting for a consumer so session shutdown can finish.</summary>

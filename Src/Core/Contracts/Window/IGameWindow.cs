@@ -2,6 +2,12 @@ using Atria.Core.Contracts.Input;
 
 namespace Atria.Core.Contracts.Window;
 
+/// <summary>Waits on the game thread for input, loss of focus, shutdown or the next scene deadline.</summary>
+public interface IInputWait
+{
+    void WaitForInput(int milliseconds);
+}
+
 /// <summary>Transport state sampled by the game thread; pumping never advances simulation.</summary>
 public interface IGameWindow
 {
