@@ -50,7 +50,7 @@ public static class PartyManaSupplyTests
             var hits = new CombatHitExecutor(runtime, state, random.Next, _ => { }, _ => { });
             var magic = new CombatParticleMagicRuntime(root, runtime, CombatParticleSystem.Load(root), hits,
                 () => 1000, random.Next, _ => { }, _ => { });
-            var policy = new PartySpellDecision(root, runtime, magic, hits, random);
+            var policy = new PartySpellDecision(runtime, magic, random);
             var effects = new Effects();
             var controls = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
             var controller = new CombatActorController(runtime, state, controls, new(_ => false), effects, random.Next)

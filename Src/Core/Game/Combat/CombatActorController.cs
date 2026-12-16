@@ -342,7 +342,7 @@ public sealed class CombatActorController : ICombatActorActions
         previousAutomaticOpportunity[index] = milliseconds;
         CombatActorImage image = runtime.Actors[index];
         CombatActorState actor = image.State;
-        if (!effects.GlobalEffectBusy && Spells is { } spells)
+        if (actor.Team >= 100 && !effects.GlobalEffectBusy && Spells is { } spells)
         {
             int commandIndex = spells.Select(index, milliseconds, out byte facing);
 #if ATRIA_FRAME_STATS

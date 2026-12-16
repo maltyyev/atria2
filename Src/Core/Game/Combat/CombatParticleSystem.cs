@@ -10,6 +10,7 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
     public const int Capacity = 50;
     private readonly CombatParticleState[] particles = Enumerable.Range(0, Capacity).Select(_ => new CombatParticleState()).ToArray();
     public IReadOnlyList<CombatParticleState> Particles => particles;
+    internal ReadOnlySpan<CombatParticleState> Slots => particles;
     public int NextSlot
     {
         get; private set;
@@ -27,6 +28,10 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
     }
 
     public static CombatParticleSystem Load(string root) => new(CombatAnimationAssets.Load(root, "EFFECT"u8));
+
+    /// <summary>Reuse the effect artwork with an independent particle ring and write cursor.</summary>
+    internal CombatParticleSystem CreateForecast() => new(effectAssets);
+
     //4077f0 camera translation deliberately leaves particle depth unchanged.
     public void Translate(int dx, int dy)
     {

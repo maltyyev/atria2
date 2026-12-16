@@ -15,12 +15,11 @@ internal sealed class PartySpellDecision
     private readonly CombatProjectileForecast forecast;
     private readonly uint[] nextDecision;
 
-    public PartySpellDecision(string root, CombatSceneRuntime runtime, CombatParticleMagicRuntime magic,
-        CombatHitExecutor hits, LegacyRandom random)
+    public PartySpellDecision(CombatSceneRuntime runtime, CombatParticleMagicRuntime magic, LegacyRandom random)
     {
         this.runtime = runtime;
         this.magic = magic;
-        forecast = new(root, runtime, hits, random);
+        forecast = new(runtime, magic, random);
         nextDecision = new uint[runtime.Actors.Count];
     }
 
@@ -29,8 +28,8 @@ internal sealed class PartySpellDecision
         var image = runtime.Actors[actorIndex];
         var actor = image.State;
         facing = actor.Facing;
-        if (actor.Team < 100 || actor.ControlledBy != 0 || !actor.ActionState.CanStartGroundAttack
-            || magic.ActiveMagic is not null || now <= nextDecision[actorIndex])
+        if (now <= nextDecision[actorIndex] || actor.Team < 100 || actor.ControlledBy != 0
+            || !actor.ActionState.CanStartGroundAttack || magic.ActiveMagic is not null)
         {
             return -1;
         }

@@ -3,6 +3,8 @@
 struct EffectActivity {
     var plays = 0, loads = 0, commands = 0
     var busy = 0.0, maxDelay = 0.0
+    var scheduled = 0, late = 0
+    var maxSchedule = 0.0
 
     mutating func add(_ sample: EffectActivity) {
         plays += sample.plays
@@ -10,25 +12,40 @@ struct EffectActivity {
         commands += sample.commands
         busy += sample.busy
         maxDelay = max(maxDelay, sample.maxDelay)
+        scheduled += sample.scheduled
+        late += sample.late
+        maxSchedule = max(maxSchedule, sample.maxSchedule)
     }
 }
 
 /// Split a running operation at the sample boundary. Queue delay is measured once at its start.
 struct EffectClock {
     private var started: Double?
+    private var playQueued: Double?
     private var sample = EffectActivity()
 
     mutating func begin(at time: Double, queued: Double, command: Int32?) {
         started = time
+        playQueued = command == 0 ? queued : nil
         sample.commands += 1
         if command == nil { sample.loads += 1 }
         if command == 0 { sample.plays += 1 }
         sample.maxDelay = max(sample.maxDelay, time - queued)
     }
 
+    /// Count only submitted buffers. Ignored repeats and plays deferred until resume have no sample.
+    mutating func submitted(at time: Double) {
+        guard let playQueued else { return }
+        let delay = time - playQueued
+        sample.scheduled += 1
+        if delay > 0.050 { sample.late += 1 }
+        sample.maxSchedule = max(sample.maxSchedule, delay)
+    }
+
     mutating func end(at time: Double) {
         if let started { sample.busy += max(0, time - started) }
         started = nil
+        playQueued = nil
     }
 
     mutating func take(at time: Double) -> EffectActivity {
@@ -77,6 +94,7 @@ struct MainLoopInterval {
             + " mainCpuUs=\(us(cpu)) layouts=\(layouts) layoutUs=\(us(layout))"
             + " fxCommands=\(effects.commands) fxPlays=\(effects.plays) fxLoads=\(effects.loads)"
             + " fxBusyUs=\(us(effects.busy)) fxMaxDelayUs=\(us(effects.maxDelay))"
+            + " fxScheduled=\(effects.scheduled) fxLate=\(effects.late) fxScheduleUs=\(us(effects.maxSchedule))"
     }
 }
 

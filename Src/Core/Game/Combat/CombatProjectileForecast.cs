@@ -12,8 +12,8 @@ internal sealed class CombatProjectileForecast
 {
     private const int MaximumForecastSteps = 512;
     private readonly CombatSceneRuntime runtime;
-    private readonly CombatParticleSystem pool;
     private readonly CombatParticleMagicRuntime magic;
+    private readonly Action<CombatParticleState, int> transform;
     private readonly LegacyRandom forecastRandom = new(0);
     private readonly LegacyRandom battleRandom;
     private readonly CombatActorImage caster = new();
@@ -21,16 +21,13 @@ internal sealed class CombatProjectileForecast
     private uint clock;
     private static readonly Action<int> Silence = _ => { };
 
-    public CombatProjectileForecast(string root, CombatSceneRuntime runtime, CombatHitExecutor hits, LegacyRandom random)
+    public CombatProjectileForecast(CombatSceneRuntime runtime, CombatParticleMagicRuntime battle, LegacyRandom random)
     {
         this.runtime = runtime;
         battleRandom = random;
         struck = new bool[runtime.Actors.Count];
-        pool = CombatParticleSystem.Load(root);
-        magic = new(root, runtime, pool, hits, () => clock, forecastRandom.Next, Silence, _ => { })
-        {
-            GlobalDepth = runtime.Scene.Header73
-        };
+        magic = new(battle, () => clock, forecastRandom.Next);
+        transform = magic.Transform;
     }
 
     internal static bool IsProjectile(int effect) => (CombatSpellEffect)effect is
@@ -62,7 +59,7 @@ internal sealed class CombatProjectileForecast
                 continue;
             }
 
-            foreach (var particle in pool.Particles)
+            foreach (var particle in magic.Particles)
             {
                 particle.Clear();
             }
@@ -92,14 +89,14 @@ internal sealed class CombatProjectileForecast
         {
             bool active = false;
             int nextTime = int.MaxValue;
-            foreach (var p in pool.Particles)
+            foreach (var p in magic.Particles)
             {
                 if (p.Facing == 0)
                 {
                     continue;
                 }
                 active = true;
-                if (CombatParticleSystem.KeepAlive(p, magic.Transform))
+                if (CombatParticleSystem.KeepAlive(p, transform))
                 {
                     CombatParticleSystem.AdvanceMotion(p, clock, Silence);
                     if (p.FirstFrame.Damage != 0)
@@ -115,7 +112,7 @@ internal sealed class CombatProjectileForecast
                             struck[i] = true;
                             if (p.FirstFrame.HitPriority < 2)
                             {
-                                CombatParticleSystem.Expire(p, magic.Transform);
+                                CombatParticleSystem.Expire(p, transform);
                                 break;
                             }
                         }

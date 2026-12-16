@@ -15,7 +15,7 @@ public sealed class CombatParticleMagicRuntime
     private readonly Action<int> sound;
     private readonly Action<uint> screenEffect;
     private readonly CombatHitExecutor hits;
-    private readonly Dictionary<int, CombatAnimationAssets> magicAssets = [];
+    private readonly Dictionary<int, CombatAnimationAssets> magicAssets;
     public CombatStatusSlot[] GlobalStatus { get; } = new CombatStatusSlot[CombatStatusSlots.GlobalCount];
     public CombatAnimationAssets? ActiveMagic
     {
@@ -45,7 +45,25 @@ public sealed class CombatParticleMagicRuntime
         random = nextNativeRandom;
         this.sound = sound;
         this.screenEffect = screenEffect;
+        magicAssets = [];
     }
+
+    /// <summary>Forecasts run synchronously and share decoded artwork only within this encounter.</summary>
+    internal CombatParticleMagicRuntime(CombatParticleMagicRuntime battle, Func<uint> now, Func<int> nextRandom)
+    {
+        root = battle.root;
+        runtime = battle.runtime;
+        pool = battle.pool.CreateForecast();
+        hits = battle.hits;
+        this.now = now;
+        random = nextRandom;
+        sound = static _ => { };
+        screenEffect = static _ => { };
+        magicAssets = battle.magicAssets;
+        GlobalDepth = runtime.Scene.Header73;
+    }
+
+    internal ReadOnlySpan<CombatParticleState> Particles => pool.Slots;
 
     public void ApplyFrameEffect(int ownerIndex, int id, int argument) => Apply(runtime.Actors[ownerIndex], null, id, argument, false);
     public void Transform(CombatParticleState value, int sequence) => Apply(value.Owner ?? throw new InvalidOperationException("Particle transform has no owner."), value, sequence, 10, true);

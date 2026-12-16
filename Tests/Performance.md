@@ -455,6 +455,34 @@ See [checkpoints](Ios/iPhone16.benchmark25.csv), [renderer windows](Ios/iPhone16
 
 On Windows, 12 consecutive starts of EBAT916 with the staged iOS assets and silent audio ran five simulated seconds each. The external harness held weak references to the same six objects as the earlier retention test. After compacting every third disposal the retained counts were 0/18, 0/36, 0/54 and 0/72. Managed memory ranged from 12,794,192 to 12,801,952 bytes after collection. The test excludes the iOS audio engine and GPU. No collection was forced in game code.
 
+### Build 26, projectile forecasts and effect submission
+
+On Windows, replay EBAT916 with seed 123 and fixed clocks using the six allies and nine opponents from the phone benchmark. Count calls to `CombatAnimationAssets.Load` in a local diagnostic build and compare against `d0d1b4a`. Each replay covers 75 seconds of simulated time. The two versions produced matching frame and actor digests, random-call counts and first damage at 2,925 ms within each pair.
+
+| Passes per available ms | Frames | Random calls | Sampled spell checks before → after | Game-thread allocations in bytes before → after | Gen 0 collections before → after |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | 3,000 | 1,300,155 | 131,648 → 54,505 | 82,782,728 → 66,986,000 | 12 → 9 |
+| 540 | 3,000 | 13,819,915 | 1,479,207 → 610,773 | 85,721,352 → 72,975,976 | 16 → 13 |
+
+Each encounter now decodes EFFECT once. The second copy used about 3.27 MB during setup. Forecast and cast also share MAGIC13 (effect 113), saving a second 2.39 MB decode when both use it. The forecast owns separate particles, status slots, clock and random state. Only party members enter the spell selection check. Decision timings now cover a smaller set of calls.
+
+On iOS, a player can accept another buffer after natural completion. An explicit stop still clears the player before reuse. The mixer pauses when idle or suspended. In diagnostic builds, `fxScheduled` counts actual submissions, `fxLate` counts submissions over 50 ms and `fxScheduleUs` records the longest interval from enqueue to submission, including starting the node. A play ignored because its slot is busy or deferred until resume contributes no timing. Audio output latency after submission requires separate measurement.
+
+### Build 26 on iPhone 16, December 16
+
+Both 75 s runs completed in one session. The app went inactive for 18 s in the menu between them and resumed without a restart. The tester reported no freezes or other issues. After each run, the effects mixer reported zero registered voices and PCM buffers, with 25 player nodes retained for reuse. Both runs stayed at thermal state 0. In all 16 windows the poll count matches the recorded draw callbacks.
+
+After the second fight, six full idle menu windows following the transition covered 60.029 s. The process used 2.290 s of CPU (3.81% of one core) with 3,607 display polls and zero Metal submissions.
+
+| Run | Fresh frames | Fresh frames/s | Skipped | Worst interval ms | CPU, one core | CPU ms/fresh frame | Peak RSS MiB | Game-thread allocations MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 2,956 | 39.47 | 0 | 37.62 | 73.90% | 18.72 | 368.34 | 56.60 |
+| After resume | 2,956 | 39.47 | 0 | 49.94 | 74.74% | 18.94 | 394.50 | 61.44 |
+
+Across the two fights, game-thread allocations fell from 174.15 to 118.04 MiB and generation-zero collections from 27 to 18 compared with build 25. The effects queue spent 2.96 and 1.42 s on commands, down from 17.03 and 18.24 s. The first run had 100 of 1,252 submissions over 50 ms, the second 46 of 1,202. The maxima were 257.63 and 263.04 ms. The next audio check should separate stop, load and play costs.
+
+Process CPU rose from 73.13% to 74.32% of one core, or 18.55 to 18.83 ms per fresh frame. The simulation made 61.40 million passes versus 58.00 million. With only two variable fights per build, these measurements do not establish a CPU or battery gain. Windows matched all 107 reference rows, 168 air cases and the audio tests. Portable core, architecture, mobile host, Swift frame and PCM checks passed. The Xbox host compiled.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

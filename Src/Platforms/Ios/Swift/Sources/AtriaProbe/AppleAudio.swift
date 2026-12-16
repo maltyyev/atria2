@@ -153,7 +153,7 @@ private final class EffectMixer: @unchecked Sendable {
         queue.sync {
             active = value
             if !value {
-                if playing > 0 { engine.pause() }
+                if engine.isRunning { engine.pause() }
                 return
             }
             if playing > 0 { _ = startEngine() }
@@ -185,6 +185,7 @@ private final class EffectMixer: @unchecked Sendable {
         case 0: play(id, voice)
         case 1, 4:
             voice.pending = false
+            voice.node?.stop()
             recycle(voice)
             if command == 4 { voices.removeValue(forKey: id) }
         case 2:
@@ -231,19 +232,27 @@ private final class EffectMixer: @unchecked Sendable {
                 self.recycle(current)
             }
         }
-        node.play()
+        // A completed buffer leaves an empty player ready for another immediate schedule.
+        if !node.isPlaying { node.play() }
+#if ATRIA_FRAME_STATS
+        clockLock.withLock { clock.submitted(at: CACurrentMediaTime()) }
+#endif
     }
 
     private func recycle(_ voice: Voice) {
         guard let node = voice.node else { return }
         voice.node = nil
-        node.stop()
         idle[voice.buffer.format, default: []].append(node)
         playing -= 1
         if playing == 0 {
             queue.asyncAfter(deadline: .now() + 1) { [weak self] in
                 guard let self, self.playing == 0, self.engine.isRunning else { return }
                 self.engine.pause()
+#if ATRIA_FRAME_STATS
+                let buffers = Set(self.voices.values.map { ObjectIdentifier($0.buffer) })
+                let nodes = self.idle.values.reduce(0) { $0 + $1.count }
+                AppLog.write("EffectsIdle voices=\(self.voices.count) buffers=\(buffers.count) nodes=\(nodes)")
+#endif
             }
         }
     }

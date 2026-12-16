@@ -94,7 +94,7 @@ public static class PartySpellTests
         var random = new LegacyRandom(123);
         var hits = new CombatHitExecutor(runtime, state, random.Next, _ => { }, _ => { });
         var magic = new CombatParticleMagicRuntime(root, runtime, CombatParticleSystem.Load(root), hits, () => 1000, random.Next, _ => { }, _ => { });
-        var policy = new PartySpellDecision(root, runtime, magic, hits, random);
+        var policy = new PartySpellDecision(runtime, magic, random);
         var healer = runtime.Actors[runtime.Scene.PartyStartIndex + 4];
         var enemy = runtime.Actors[0];
 
@@ -160,7 +160,7 @@ public static class PartySpellTests
         enemy.State.Health = 100;
         healer.State.Health = 100;
         runtime.CaptureEncounterStrength();
-        var forecast = new CombatProjectileForecast(root, runtime, hits, random);
+        var forecast = new CombatProjectileForecast(runtime, magic, random);
         enemy.State.HurtLeft = 240;
         enemy.State.HurtRight = 300;
         enemy.State.HurtTop = 230;
@@ -193,6 +193,21 @@ public static class PartySpellTests
             runtime.CaptureEncounterStrength();
             Check(forecast.Score(caster, fireball, 1) == i + 1, "each target on a piercing projectile path increases its score");
         }
+
+        // A predicted projectile may warm the artwork for a real cast, without occupying its slot.
+        var preview = new CombatParticleMagicRuntime(magic, () => 1000, new LegacyRandom(123).Next);
+        preview.Apply(caster, null, (int)CombatSpellEffect.Fireball, 0, false);
+        Check(preview.ActiveMagic is not null && magic.ActiveMagic is null
+            && preview.Particles[0].Owner == caster && magic.Particles[0].Owner is null,
+            "forecast owns its particle slots and active spell");
+        magic.Apply(caster, null, (int)CombatSpellEffect.Fireball, 0, false);
+        Check(ReferenceEquals(preview.ActiveMagic, magic.ActiveMagic)
+            && !ReferenceEquals(preview.GlobalStatus, magic.GlobalStatus), "only spell artwork is shared");
+        preview.ReleaseActiveMagic();
+        preview.Particles[0].Clear();
+        Check(magic.ActiveMagic is not null && magic.Particles[0].Owner == caster, "clearing forecast leaves cast active");
+        magic.ReleaseActiveMagic();
+        magic.Particles[0].Clear();
 
         // Every original form/command must be recognized and safe to inspect.
         int count = 0;
@@ -236,7 +251,7 @@ public static class PartySpellTests
         var hits = new CombatHitExecutor(runtime, state, random.Next, _ => { }, _ => { });
         var magic = new CombatParticleMagicRuntime(root, runtime, CombatParticleSystem.Load(root), hits,
             () => 1000, random.Next, _ => { }, _ => { });
-        var policy = new PartySpellDecision(root, runtime, magic, hits, random);
+        var policy = new PartySpellDecision(runtime, magic, random);
         var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
         var controller = new CombatActorController(runtime, state, bindings, new(_ => false), new Effects(), random.Next)
         {
@@ -291,7 +306,7 @@ public static class PartySpellTests
         var hits = new CombatHitExecutor(runtime, state, random.Next, _ => { }, _ => { });
         var magic = new CombatParticleMagicRuntime(root, runtime, CombatParticleSystem.Load(root), hits,
             () => 1000, random.Next, _ => { }, _ => { });
-        var policy = new PartySpellDecision(root, runtime, magic, hits, random);
+        var policy = new PartySpellDecision(runtime, magic, random);
         int healerIndex = runtime.Scene.PartyStartIndex + 4;
         runtime.Actors[healerIndex].State.Health = 40;
         uint now = 1000;
