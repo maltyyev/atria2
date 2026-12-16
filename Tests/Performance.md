@@ -616,6 +616,35 @@ A second set of five replays repeated the same comparison with scripted directio
 
 In three paired Windows runs of EBAT916 at 160 passes per awake millisecond, the harness used 19.125, 19.234 and 19.703 CPU seconds with only the post-render wait. Enabling the additional wait took 17.750, 17.313 and 17.563 CPU seconds. Median process CPU time fell 8.69%. The order was baseline/candidate, candidate/baseline, baseline/candidate. The harness simulates mobile waits by advancing the clock and hashes each frame. The live Windows host still polls. Device CPU and battery use require separate measurements.
 
+### Build 29 on iPhone 16, December 16
+
+The comparison uses two complete build 28 fights and four complete build 29 fights on iOS 27.2.1. Each EBAT916 fight lasted 75 seconds with six allies and nine opponents. The four repeats ran in one process. An earlier session became inactive 33.7 seconds into the benchmark and is excluded. See the [display windows](Ios/iPhone16.build29.csv), [frame timings](Ios/iPhone16.frames29.csv), [main loop](Ios/iPhone16.gaps29.csv), [combat samples](Ios/iPhone16.combat29.csv) and [15 s checkpoints](Ios/iPhone16.benchmark29.csv).
+
+| Run | Fresh frames/s | CPU, one core | CPU ms/fresh frame | Longest display interval, ms | Roland first attack, s | Walk/run, s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 39.39 | 60.99% | 15.48 | 49.93 | 1.206 | 27.682 |
+| 2 | 39.32 | 58.70% | 14.93 | 34.44 | 6.180 | 26.023 |
+| 3 | 39.43 | 61.54% | 15.61 | 44.63 | 1.231 | 18.850 |
+| 4 | 39.43 | 63.02% | 15.98 | 50.37 | 1.214 | 32.307 |
+
+| Aggregate | Build 28 | Build 29 |
+| --- | ---: | ---: |
+| Fresh frames/s | 39.434 | 39.391 |
+| CPU, one core | 72.80% | 61.06% |
+| CPU ms/fresh frame | 18.46 | 15.50 |
+| Passes per logical frame | 17,000 | 12,349 |
+| Mean idle wait per fight, s | 10.23 | 20.00 |
+| Mean outer passes per fight | 50,303,880 | 36,497,921 |
+| Missed frame numbers | 0 | 0 |
+| Peak RSS, MiB | 422.56 | 429.00 |
+| Game thread allocations, MiB/s | 0.732 | 0.791 |
+
+The 32 display windows cover 299,563 ms, 182,926 ms of process CPU and 11,800 fresh frames. Dividing totals over the same windows gives a 16.13% relative CPU reduction. Comparing only the first two fights in build 29 gives 59.84% CPU and 39.35 fresh frames/s. The highest reported thermal state was 0. Battery consumption remains unmeasured.
+
+One display interval exceeded 50 ms across all four runs. It spanned three callbacks with no missing frame number. Two simulation intervals of 55 and 59 ms coincided with garbage collection. Neither involved HP loss. Among 638 intervals with HP loss the longest was 49 ms. The allocation increase and the two slow intervals warrant another measurement before attributing a cause.
+
+Build 28 did not log Roland individually on the device. His first attack occurred later in run 2, while run 4 had the most movement. Fixed seeds reproduce the starting state. Live scheduling still changes the number of random draws. The controlled replays above provide the direct comparison of behavior.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
