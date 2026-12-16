@@ -326,6 +326,24 @@ The timer starts on the first combat frame. The fixture uses EBAT916, seed 123, 
 
 **Required cleanup before completing optimization or shipping.** Remove `GameSession.Benchmark.cs`, all benchmark hooks and the `diagnostic.benchmark` command in GameSession, the Swift control, labels, timer, scene names and test-specific logs. Remove this temporary procedure and the local test harness. Review the changes since `e552a73` and run `git grep -in benchmark -- Src/Core/Runtime Src/Hosts/Ios`. Verify the startup menu in both profiling and ordinary builds.
 
+### Build 21 on iPhone 16, December 16
+
+Both launches on iOS 27.2.1 completed one full EBAT916 round and returned to the menu. All 15 actors were alive at each checkpoint. Aggregate health fell in every 15-second segment, with the largest drop between seconds 15 and 30 in both runs. The runs used the same seed but consumed 16,069,770 and 14,161,988 random draws. Keep both as the initial range for this workload. Build 20 used a smaller encounter with manual input.
+
+See the [combat checkpoints](Ios/iPhone16.benchmark21.csv), [renderer windows](Ios/iPhone16.build21.csv), [stage totals and peaks](Ios/iPhone16.frames21.csv) and [game thread counters](Ios/iPhone16.combat21.csv). The renderer CSV includes only `scene=benchmark`. The `battle` numbers follow launch order. The renderer starts each window with a reference frame. Rates use summed window durations for fresh frames and process CPU, and the combat timer for logical frames.
+
+| Run | Active s | Logical frames/s | Renderer s | Fresh frames/s | Skipped sequences | Intervals over 50 ms | Longest interval ms | CPU, one core | CPU ms/fresh frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 75.001 | 39.51 | 74.377 | 23.99 | 1,150 | 112 | 1,181.85 | 71.25% | 29.70 |
+| 2 | 75.016 | 39.47 | 75.000 | 27.52 | 879 | 102 | 1,065.93 | 70.41% | 25.59 |
+| Combined | 150.017 | 39.49 | 149.377 | 25.76 | 2,029 | 214 | 1,181.85 | 70.83% | 27.49 |
+
+The game loop produced 5,924 logical frames. The renderer counted 3,848 fresh frames and skipped 2,029 sequence numbers between samples. Window boundaries leave some frames uncounted. In the longest gap of run 1 the sequence advanced from 2,051 to 2,098. The renderer spent 1,174.559 ms between callbacks and 4.878 ms waiting for Metal. Run 2 peaked at 1,065.929 ms with a 1,064.313 ms gap before the next callback. Every drawable request succeeded. At least 98.95% of the longest interval in each of the 16 windows fell outside the measured draw stages.
+
+Only one game-thread interval exceeded 50 ms. Across 343 intervals with net HP loss the maximum was 45 ms. Separate aggregates cannot identify which hits coincided with display stalls. The process reached 373.19 MiB peak RSS in the measured windows. The game thread allocated 7.65 MiB/s, with 267 process-wide generation 0 collections. Thermal state was zero in every window.
+
+The loop averaged 9,021 passes per logical frame. Of the sampled passes, 99.82% reused the preceding millisecond. Actor updates accounted for 53.1% of sampled stage time. These wall-time samples include waits. First trace the main run loop and display callbacks against frame sequence numbers, including time outside the measured draw stages. Determine whether the main thread stalls or display callbacks stop arriving. Recheck fresh frame rate, skipped sequences and long intervals before tuning simulation passes.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
