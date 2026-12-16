@@ -42,7 +42,9 @@ import QuartzCore
 
     /// Snapshot before input, pixel copying and Metal work so their CPU time stays outside the gap.
     func beginDraw() -> MainLoopInterval {
+        let effects = AppleAudio.takeEffectActivity()
         guard start != 0 else { return MainLoopInterval() }
+        main.effects = effects
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if cpu >= lastThreadCPU { main.cpu = Double(cpu - lastThreadCPU) / 1_000_000_000 }
         return main

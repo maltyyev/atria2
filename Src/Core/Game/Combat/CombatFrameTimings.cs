@@ -21,6 +21,43 @@ internal sealed class CombatFrameTimings
     private int idleWaits;
     internal bool Sampling { get; private set; }
 
+    // Use a different pass from CombatSamples so timing individual actors does not inflate actorsUs.
+    internal bool SampleDecisions => countdown == 128;
+    private int decisions, spellChecks, airChecks, airEngaged, targets;
+    private long decisionStart, decisionTicks, longestDecision, spellTicks, airTicks, targetTicks;
+
+    internal void BeginDecision()
+    {
+        decisions++;
+        decisionStart = stamp = Stopwatch.GetTimestamp();
+    }
+
+    internal void SpellChecked()
+    {
+        spellTicks += Split();
+        spellChecks++;
+    }
+
+    internal void AirChecked(bool engaged)
+    {
+        airTicks += Split();
+        airChecks++;
+        if (engaged) airEngaged++;
+    }
+
+    internal void TargetSelected()
+    {
+        targetTicks += Split();
+        targets++;
+    }
+
+    internal void EndDecision()
+    {
+        long elapsed = Stopwatch.GetTimestamp() - decisionStart;
+        longestDecision = Math.Max(longestDecision, elapsed);
+        decisionTicks += elapsed;
+    }
+
     internal void IdleWait(long start, int milliseconds)
     {
         idleTicks += Stopwatch.GetTimestamp() - start;
@@ -124,6 +161,9 @@ internal sealed class CombatFrameTimings
         Console.WriteLine($"CombatSamples passes={samples} sameMs={repeated} actorPasses={actorSamples} actorRng={randomPasses} windowUs={Us(window)} controlsUs={Us(focus)} musicUs={Us(music)} statusUs={Us(status)} inputUs={Us(input)} actorsUs={Us(actors)} hitsUs={Us(hits)}.");
         Console.WriteLine($"CombatRender frames={renders} composeUs={Us(composed)} presentUs={Us(handoff)}.");
         Console.WriteLine($"CombatIdle polls={idleWaits} budgetMs={idleBudget} waitedUs={Us(idleTicks)}.");
+        Console.WriteLine($"CombatDecisions samples={decisions} totalUs={Us(decisionTicks)} maxUs={Us(longestDecision)} " +
+            $"spellChecks={spellChecks} spellsUs={Us(spellTicks)} airChecks={airChecks} engaged={airEngaged} " +
+            $"airUs={Us(airTicks)} targets={targets} targetUs={Us(targetTicks)}.");
         damage.Report("hpLoss");
         other.Report("other");
     }

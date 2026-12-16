@@ -1,6 +1,49 @@
 #if ATRIA_FRAME_STATS
+/// Time on the serial effects queue between draw entries, including commands spanning several draws.
+struct EffectActivity {
+    var plays = 0, loads = 0, commands = 0
+    var busy = 0.0, maxDelay = 0.0
+
+    mutating func add(_ sample: EffectActivity) {
+        plays += sample.plays
+        loads += sample.loads
+        commands += sample.commands
+        busy += sample.busy
+        maxDelay = max(maxDelay, sample.maxDelay)
+    }
+}
+
+/// Split a running operation at the sample boundary. Queue delay is measured once at its start.
+struct EffectClock {
+    private var started: Double?
+    private var sample = EffectActivity()
+
+    mutating func begin(at time: Double, queued: Double, command: Int32?) {
+        started = time
+        sample.commands += 1
+        if command == nil { sample.loads += 1 }
+        if command == 0 { sample.plays += 1 }
+        sample.maxDelay = max(sample.maxDelay, time - queued)
+    }
+
+    mutating func end(at time: Double) {
+        if let started { sample.busy += max(0, time - started) }
+        started = nil
+    }
+
+    mutating func take(at time: Double) -> EffectActivity {
+        if let start = started {
+            sample.busy += max(0, time - start)
+            started = time
+        }
+        defer { sample = EffectActivity() }
+        return sample
+    }
+}
+
 /// Main-thread work between the previous poll and entry to the next Metal draw.
 struct MainLoopInterval {
+    var effects = EffectActivity()
     var turns = 0, wakes = 0, layouts = 0
     var cpu = 0.0, waiting = 0.0, longestWait = 0.0, layout = 0.0
     private var sleepStart: Double?
@@ -17,6 +60,7 @@ struct MainLoopInterval {
     }
 
     mutating func add(_ sample: MainLoopInterval) {
+        effects.add(sample.effects)
         turns += sample.turns
         wakes += sample.wakes
         layouts += sample.layouts
@@ -31,6 +75,8 @@ struct MainLoopInterval {
         func us(_ seconds: Double) -> Int { Int((seconds * 1_000_000).rounded()) }
         return "turns=\(turns) wakes=\(wakes) sleepUs=\(us(waiting)) maxSleepUs=\(us(longestWait))"
             + " mainCpuUs=\(us(cpu)) layouts=\(layouts) layoutUs=\(us(layout))"
+            + " fxCommands=\(effects.commands) fxPlays=\(effects.plays) fxLoads=\(effects.loads)"
+            + " fxBusyUs=\(us(effects.busy)) fxMaxDelayUs=\(us(effects.maxDelay))"
     }
 }
 

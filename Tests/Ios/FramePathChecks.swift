@@ -1,11 +1,23 @@
 /// Simulate repeated polls, a missing drawable and a slow callback without a GPU.
 @main enum FramePathChecks {
     static func main() {
+        var effects = EffectClock()
+        effects.begin(at: 0.002, queued: 0.001, command: nil)
+        effects.end(at: 0.003)
+        effects.begin(at: 0.004, queued: 0.002, command: 0)
+        let first = effects.take(at: 0.009)
+        precondition(first.commands == 2 && first.loads == 1 && first.plays == 1)
+        precondition(abs(first.busy - 0.006) < 1e-9 && abs(first.maxDelay - 0.002) < 1e-9)
+        effects.end(at: 0.013)
+        let second = effects.take(at: 0.015)
+        precondition(second.commands == 0 && second.maxDelay == 0 && abs(second.busy - 0.004) < 1e-9)
+        precondition(effects.take(at: 0.016).busy == 0)
         var paths = FramePaths()
         paths.observe(FramePath(input: 0.001), gap: 0.015, previous: 12, sequence: 12, completedInterval: nil)
         paths.observe(FramePath(missedDrawables: 1, copy: 0.002), gap: 0.014,
             previous: 12, sequence: 13, completedInterval: nil)
         var activity = MainLoopInterval()
+        activity.effects = first
         activity.afterWaiting(0.001)
         activity.beforeWaiting(0.003)
         activity.afterWaiting(0.013)
@@ -24,6 +36,7 @@
         precondition(report[1].hasPrefix("FramePeak from=12 to=16 intervalUs=96000 callbacks=3 missing=1 outsideUs=89000"))
         precondition(report[1].hasSuffix("maxGapUs=60000 inputUs=1000 copyUs=2000 uploadUs=0 drawableUs=0 encodeUs=0 waitUs=4000 gpuUs=2000"))
         let counters = "turns=3 wakes=2 sleepUs=45000 maxSleepUs=35000 mainCpuUs=6000 layouts=1 layoutUs=2000"
+            + " fxCommands=2 fxPlays=1 fxLoads=1 fxBusyUs=6000 fxMaxDelayUs=2000"
         precondition(report[2] == "FrameLoop " + counters)
         precondition(report[3] == "FrameGap from=12 to=16 gapUs=60000 " + counters)
         paths.observe(FramePath(), gap: 0.130, previous: 17, sequence: 21, completedInterval: 0.130)

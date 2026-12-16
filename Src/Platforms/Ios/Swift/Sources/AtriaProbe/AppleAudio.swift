@@ -1,10 +1,16 @@
 import Foundation
 import AVFoundation
+#if ATRIA_FRAME_STATS
+import QuartzCore
+#endif
 
 /// The game polls music synchronously. It must never wait behind a pending effect.
 enum AppleAudio {
     fileprivate static let effects = PlayerBank(label: "Atria effects")
     fileprivate static let music = PlayerBank(label: "Atria music")
+#if ATRIA_FRAME_STATS
+    static func takeEffectActivity() -> EffectActivity { effects.takeActivity() }
+#endif
 
     static func setActive(_ active: Bool) {
         effects.setActive(active)
@@ -20,6 +26,23 @@ private final class PlayerBank: @unchecked Sendable {
     private var players: [Int64: AVAudioPlayer] = [:]
     private var paused: Set<Int64> = []
     private var active = true
+#if ATRIA_FRAME_STATS
+    // Never hold the measurement lock while decoding or calling the player.
+    private let clockLock = NSLock()
+    private var clock = EffectClock()
+
+    func takeActivity() -> EffectActivity {
+        clockLock.withLock { clock.take(at: CACurrentMediaTime()) }
+    }
+
+    private func beginEffect(_ queued: Double, command: Int32?) {
+        clockLock.withLock { clock.begin(at: CACurrentMediaTime(), queued: queued, command: command) }
+    }
+
+    private func endEffect() {
+        clockLock.withLock { clock.end(at: CACurrentMediaTime()) }
+    }
+#endif
 
     init(label: String) {
         queue = DispatchQueue(label: label, qos: .userInitiated)
@@ -34,7 +57,14 @@ private final class PlayerBank: @unchecked Sendable {
 
     func loadEffect(_ data: Data) -> Int64 {
         let id = reserveID()
+#if ATRIA_FRAME_STATS
+        let queued = CACurrentMediaTime()
+#endif
         queue.async { [self] in
+#if ATRIA_FRAME_STATS
+            beginEffect(queued, command: nil)
+            defer { endEffect() }
+#endif
             do { players[id] = try AVAudioPlayer(data: data) }
             catch { AppLog.write("Effect \(id) decode failed: \(error)") }
         }
@@ -69,7 +99,14 @@ private final class PlayerBank: @unchecked Sendable {
     /// Schedule volume, play, stop and release in the same order as creation.
     func enqueue(_ id: Int64, _ command: Int32, _ value: Float) -> Int32 {
         guard command == 0 || command == 1 || command == 2 || command == 4 else { return -1 }
+#if ATRIA_FRAME_STATS
+        let queued = CACurrentMediaTime()
+#endif
         queue.async { [self] in
+#if ATRIA_FRAME_STATS
+            beginEffect(queued, command: command)
+            defer { endEffect() }
+#endif
             if execute(id, command, value) < 0 {
                 AppLog.write("Effect \(id) command \(command) failed.")
             }

@@ -386,6 +386,15 @@ The original airborne reach test allocated 112,640 bytes for 128 repeated misses
 
 The final implementation replayed the Windows EBAT916 experiment above with 58,643,944 and 74,293,352 bytes outside drawing. At 540 passes per awake millisecond it ran 2,406,395 airborne forecasts, 3,000 logical frames and 13,819,915 random draws. Both cadences matched the original digests. This experiment measures allocation at fixed workloads. Device frame timing needs a separate run.
 
+### Build 24 decision and sound diagnostics
+
+Repeat the same 75-second encounter with sound enabled. This is the first phone build with reusable airborne forecasts. Compare thread allocations, generation-zero collections and missed sequences with builds 22 and 23. The live encounter can spend different amounts of time in the air.
+
+- `CombatDecisions` samples all automatic decisions on passes halfway between the existing 257-pass samples. `totalUs` and `maxUs` describe automatic decisions only. `spellsUs` includes the initial clock and actor lookup through spell selection. `airUs` includes the ally's target check, fallback search and attempt to engage an airborne target. `targetUs` ends after normal acquisition of a new target. The remaining time includes continuations, issuing actions and measurement overhead. Counts refer to sampled calls. Use these to rank work within the sample. Do not subtract these times from `CombatSamples.actorsUs`, which measures separate passes and includes animation and camera work.
+- `FrameLoop` and `FrameGap` include effects activity between consecutive draw entries, including the preceding draw. `fxCommands` counts operations started on the effects queue, including decodes (`fxLoads`) and play requests (`fxPlays`). `fxBusyUs` records elapsed time inside these operations, split at draw entries. `fxMaxDelayUs` measures the longest wait before an operation began in that interval. Music runs on a different queue. Compare the fraction of time busy in long gaps with that of the rest of the window. Overlap alone cannot establish a cause.
+
+On Windows the 48-pass and 540-pass fixed-clock replays still matched their original digests with these probes enabled. Of 131,648 and 1,479,207 sampled automatic decisions, respectively, the ally target and air stage accounted for 10,350 of 22,754 microseconds and 93,990 of 205,546 microseconds. Only three and zero new normal target selections were sampled. This is too few to estimate the cost of a single selection. The two timings include clock reads and cover the whole air stage, including misses and early exits.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

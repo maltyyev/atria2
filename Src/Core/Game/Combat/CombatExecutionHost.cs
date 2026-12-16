@@ -174,8 +174,12 @@ public sealed class CombatExecutionHost : ICombatSerialHost
 
     CombatFrameResult ICombatSerialHost.ActorPass(uint now)
     {
+#if ATRIA_FRAME_STATS
+        if (Execution.Timings.SampleDecisions) Execution.Controller.DecisionTimings = Execution.Timings;
+#endif
         var result = Execution.AdvanceActors(now);
 #if ATRIA_FRAME_STATS
+        if (Execution.Timings.SampleDecisions) Execution.Controller.DecisionTimings = null;
         if (Execution.Timings.Sampling) Execution.Timings.ActorsUpdated(random);
 #endif
         return result;

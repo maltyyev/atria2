@@ -34,6 +34,9 @@ public sealed class CombatActorController : ICombatActorActions
     private readonly Action<int> sound, rankNotice, itemNotice;
     private int leaderHeldSince;
     private uint now;
+#if ATRIA_FRAME_STATS
+    internal CombatFrameTimings? DecisionTimings { get; set; }
+#endif
     internal PartySpellDecision? Spells
     {
         get; set;
@@ -130,7 +133,13 @@ public sealed class CombatActorController : ICombatActorActions
         }
         if (actor.ControlledBy == 0)
         {
+#if ATRIA_FRAME_STATS
+            DecisionTimings?.BeginDecision();
+#endif
             Automatic(actorIndex, milliseconds);
+#if ATRIA_FRAME_STATS
+            DecisionTimings?.EndDecision();
+#endif
         }
         else if (input.Modern is { } modern)
         {
@@ -336,6 +345,9 @@ public sealed class CombatActorController : ICombatActorActions
         if (!effects.GlobalEffectBusy && Spells is { } spells)
         {
             int commandIndex = spells.Select(index, milliseconds, out byte facing);
+#if ATRIA_FRAME_STATS
+            DecisionTimings?.SpellChecked();
+#endif
             if (commandIndex >= 0)
             {
                 byte previousFacing = actor.Facing;
@@ -373,7 +385,11 @@ public sealed class CombatActorController : ICombatActorActions
                     }
                 }
             }
-            if (target >= 0 && PartyAirCombat.TryAct(image, runtime.Actors[target], milliseconds, opportunityInterval))
+            bool engaged = target >= 0 && PartyAirCombat.TryAct(image, runtime.Actors[target], milliseconds, opportunityInterval);
+#if ATRIA_FRAME_STATS
+            DecisionTimings?.AirChecked(engaged);
+#endif
+            if (engaged)
             {
                 runtime.TargetIndices[index] = target;
                 return;
@@ -389,6 +405,9 @@ public sealed class CombatActorController : ICombatActorActions
         if (flags == 0)
         {
             int target = CombatTargetSelection.Select(bank, runtime.TargetIndices, index, 0, bank.Length, milliseconds, nextRandom, runtime.Scene.PartyStartIndex);
+#if ATRIA_FRAME_STATS
+            DecisionTimings?.TargetSelected();
+#endif
             runtime.TargetIndices[index] = target;
             if (type == 9)
             {
