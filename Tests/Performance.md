@@ -738,6 +738,67 @@ Build 31 used 227,227 ms of process CPU across 374,500 ms of display windows and
 
 The three display intervals lasted 50.411, 50.144 and 50.142 ms. Each covered three callbacks and consecutive frame numbers. Both simulation intervals over 50 ms were below 51 ms, and one coincided with a collection. Across 1,091 intervals with HP loss, the longest lasted under 43 ms. The highest thermal state was 0. These plugged-in runs do not establish a change in battery drain.
 
+## Combat clock experiment after iOS build 31
+
+The rollback point for the shipping loop and the five device runs is commit `7444a46`.
+The alternative scheduler lives in Tests/Core only. The iOS 32 diagnostic button selects
+either build 31 timing or one simulation pass per logical frame. It never selects the replay prototype.
+
+### What the device logs establish
+
+Across five 75-second fights, 191,170,642 opportunities produced 14,775 logical frames.
+CombatSamples measures one pass in 257. Of 743,857 samples, 742,961 repeated the preceding
+millisecond. The RNG advanced during 561,649 of 743,494 sampled actor passes. A repeated
+clock value alone cannot establish that a pass was redundant.
+
+| Record | Use for this experiment |
+| --- | --- |
+| Benchmark, CombatCadence | Identify the selected timing, compare opportunities to logical frames and follow total HP. |
+| FrameStats, CombatMemory, CombatStats | Keep process CPU, fresh frames, gaps, allocations, collections and damage-related stalls as guardrails. |
+| CombatSamples, CombatIdle, CombatRender | Separate repeated clock reads and actor draws from time spent waiting or presenting. |
+| CombatDecisions | Stage costs helped locate work. The sample omits the decision outcome, so it cannot establish equivalent behavior. |
+| FrameStages, FrameLoop, audio queue details | Keep for diagnosing a recurrence of display or sound stalls. These records cannot identify redundant simulation passes. |
+
+One mode line per fight suffices on the phone. Per-pass state comparisons stay on the PC.
+For a separate 20-second, 48-opportunity probe, 13,433 passes started a timestamp group,
+3,501 subsequent passes changed encoded actors, 346,392 advanced only the RNG among the
+observations and 201,206 left those observations unchanged. The probe also compared targets,
+global status, globals, camera, wave counters, particle cursor and global magic activity.
+
+### Input and output of a burst
+
+A group begins at a clock or held-input change. Its input is the time, controls, prior
+world and RNG state, and the number of opportunities in the reference schedule. One step
+can expire statuses, advance actors, resolve hits, end combat or draw a due frame. A frame
+also advances effects and HUD state. Subsequent passes can react to an earlier change
+before time advances again.
+
+The experimental loop has its own scheduling logic and reuses the game's domain operations.
+After two consecutive unchanged observations with equal RNG consumption, it tries advancing
+the random stream for the rest of the group without repeating the actor work. The test checks
+the result after every group against a second, independently initialized world. It compares
+actor records, targets, spell timers, globals, camera and shake, wave counters, particle
+positions and timing, audio events, terminal result, RNG state and count, and every rendered
+pixel. The count of opportunities is known only in replay. The stopping rule is empirical,
+and unobserved state or a later random decision could invalidate it in other encounters.
+
+Run `dotnet run --project Tests/Core/Atria.Core.Tests.csproj -c Release -- Assets/Game --combat-bursts 1839214261 48 75 auto`.
+The last four arguments are battle seed, maximum opportunities per awake millisecond,
+duration in seconds and control script (`auto` or `manual`). Encounter seed 123 stays fixed.
+
+| EBAT916, 75 s | Reference passes | Prototype steps | RNG calls in both | First Roland attack | First HP loss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48 | 1,987,146 | 146,478 | 1,300,145 | 1,300 ms | 2,925 ms |
+| 160 | 6,197,786 | 137,101 | 4,312,486 | 5,400 ms | 2,925 ms |
+| 540 | 21,827,727 | 145,001 | 13,819,905 | 1,300 ms | 2,925 ms |
+| One step per 25 ms | 3,000 | — | 4,334 | 1,475 ms | 2,075 ms |
+
+The three matched replays and ten 20-second runs with 8 opportunities, battle seeds
+1, 7, 42, 123 and 903, each automatic and scripted manual, matched on 17,000 frames.
+The one-step control first differed visually at 75 ms in all 13 comparisons. This is a
+change to battle timing. The player can compare the two modes on iOS before any decision
+to change the default. Replay step counts alone do not measure device CPU savings.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

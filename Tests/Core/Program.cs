@@ -180,6 +180,11 @@ internal static class Program
 {
     private static void Main(string[] args)
     {
+        if (args is [var root, "--combat-bursts", var seed, var passes, var seconds, "auto" or "manual"])
+        {
+            Combat.CombatBurstComparison.Run(root, uint.Parse(seed), int.Parse(passes), int.Parse(seconds), args[5] == "auto");
+            return;
+        }
         CoreProbeChecks.Run();
         if (args.Length == 0)
         {
