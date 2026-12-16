@@ -422,6 +422,39 @@ When a hero waits for an attack to connect, the game can simulate up to 128 futu
 
 The sampled air stage dropped from 10,350 to 2,856 microseconds and from 93,990 to 27,743 microseconds in the two fixed-clock runs. The frame and actor digests, random call counts and first damage time (2,925 ms) matched. These timings are from Windows with silent test audio.
 
+### Build 25 iOS effects mixer
+
+The iOS adapter submits validated PCM on first use and reserves a bank of eight voice IDs. A single decoded buffer backs all eight. Each active slot borrows a player node attached to one shared engine. Completion returns the node to the pool for its format. Playback generation checks protect a new sound from an old completion callback. The engine can pause after the last voice finishes. Music retains its separate player.
+
+Use the same benchmark with music and effects enabled. Compare gaps, fresh sequences, CPU per fresh frame, effect queue delay and thermal state. Decodes now count sound banks. Build 24 counted individual voices. Build 25 also reuses identical jump forecasts, so this comparison measures the combined change. Check overlapping sounds, pausing and resuming, and a quiet menu after returning from combat.
+
+The Swift conversion check runs without Apple audio hardware.
+
+```sh
+swiftc -swift-version 6 Src/Platforms/Ios/Swift/Sources/AtriaProbe/EffectPCM.swift Tests/Ios/EffectPCMChecks.swift -o /tmp/atria-pcm-check
+/tmp/atria-pcm-check
+```
+
+### Build 25 on iPhone 16, December 16
+
+Both consecutive runs completed, with no perceptible freezes or audio problems reported. The renderer measured 5,905 fresh frames in 149.789 s. No callbacks had an outside gap greater than 50 ms. Every measurement window had a 99th percentile below 34.12 ms. The single long fresh-frame interval occurred 10–20 s into the second fight. No sequence was skipped in either fight.
+
+| Build and run | Logical frames/s | Fresh frames/s | Skipped | Intervals over 50 ms | Worst ms | CPU, one core | CPU ms/fresh frame | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | 39.55 | 28.12 | 839 | 103 | 837.76 | 74.16% | 26.37 | 375.00 |
+| 25 first | 39.49 | 39.47 | 0 | 0 | 34.34 | 74.09% | 18.77 | 374.64 |
+| 25 second | 39.40 | 39.37 | 0 | 1 | 94.16 | 72.17% | 18.33 | 477.03 |
+
+The two runs averaged 39.42 fresh frames/s at 73.13% of one core. CPU per fresh frame fell by 29.7% from build 24. Whole-process CPU remained close to the previous level. Battery use needs an unplugged measurement. Both runs stayed at thermal state 0.
+
+The effects queue handled 1,138 and 1,223 play requests. Its busy time fell from 48.02 s in build 24 to 17.03 and 18.24 s. Peak command delays were 253 and 336 ms. The queue records operations such as loading and changing volume, so these maxima cannot establish audible latency. Check start latency separately.
+
+The 94.16 ms interval advanced a single sequence (3,622 to 3,623). Input and UI work took 60.99 ms and the largest gap between callbacks was 16.51 ms. The game recorded one long interval with a collection in the non-damage group. There were no slow HP-loss frames across 428 HP-loss intervals. Managed heap estimates fell from 562.11 MiB to 200.09 MiB during the second fight. Peak RSS is a process high-water mark. It cannot measure retained memory after unloading.
+
+See [checkpoints](Ios/iPhone16.benchmark25.csv), [renderer windows](Ios/iPhone16.build25.csv), [stage totals and peaks](Ios/iPhone16.frames25.csv), [main thread and effects counters](Ios/iPhone16.gaps25.csv) and [combat counters](Ios/iPhone16.combat25.csv). The first eight windows cover the first run. The second eight cover the repeat.
+
+On Windows, 12 consecutive starts of EBAT916 with the staged iOS assets and silent audio ran five simulated seconds each. The external harness held weak references to the same six objects as the earlier retention test. After compacting every third disposal the retained counts were 0/18, 0/36, 0/54 and 0/72. Managed memory ranged from 12,794,192 to 12,801,952 bytes after collection. The test excludes the iOS audio engine and GPU. No collection was forced in game code.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

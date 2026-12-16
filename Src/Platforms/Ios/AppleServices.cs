@@ -14,7 +14,7 @@ internal static partial class AppleNative
 {
     private const string Library = "__Internal";
     [LibraryImport(Library, EntryPoint = "apple_sound_create")]
-    internal static unsafe partial long SoundCreate(byte* data, int length);
+    internal static unsafe partial long SoundCreate(byte* data, int length, uint rate, int channels, int bits, int slots);
     [LibraryImport(Library, EntryPoint = "apple_sound_command")]
     internal static partial int SoundCommand(long id, int command, float value);
     [LibraryImport(Library, EntryPoint = "apple_music_open", StringMarshalling = StringMarshalling.Utf8)]
@@ -41,9 +41,10 @@ public sealed class AppleAudio : IGameAudio, IDisposable
 
     public IBufferedSoundEffect LoadEffect(ReadOnlyMemory<byte> wave)
     {
-        _ = PcmWaveInfo.Parse(wave.Span);
+        var info = PcmWaveInfo.Parse(wave.Span);
+        var sample = new AppleSample(wave.Slice(checked((int)info.DataOffset), checked((int)info.DataLength)), info);
         var voices = new ISoundEffectVoice[SoundEffectRotation.VoiceCount];
-        for (int i = 0; i < voices.Length; i++) voices[i] = new AppleVoice(wave);
+        for (int i = 0; i < voices.Length; i++) voices[i] = new AppleVoice(sample, i);
         var effect = new AppleEffect(new SoundEffectRotation(voices), released => effects.Remove(released));
         effects.Add(effect);
         return effect;
@@ -63,30 +64,36 @@ public sealed class AppleAudio : IGameAudio, IDisposable
         }
     }
 
-    /// <summary>Share the validated WAV until this slot is first used. One-shot effects need only one player.</summary>
-    private sealed class AppleVoice(ReadOnlyMemory<byte> wave) : ISoundEffectVoice
+    /// <summary>Reserve one contiguous voice bank on first use. All slots share the same decoded PCM.</summary>
+    private sealed class AppleSample(ReadOnlyMemory<byte> pcm, PcmWaveInfo info)
     {
-        private long handle;
-        private unsafe void Command(SoundCommand command, float value = 0)
+        public long FirstVoice { get; private set; }
+
+        public unsafe void Load()
         {
-            if (handle == 0)
+            fixed (byte* data = pcm.Span)
+                FirstVoice = AppleNative.SoundCreate(data, pcm.Length, info.SampleRate, info.Channels, info.BitsPerSample,
+                    SoundEffectRotation.VoiceCount);
+            if (FirstVoice == 0) throw new IOException("Could not queue an iOS sound effect.");
+        }
+    }
+
+    private sealed class AppleVoice(AppleSample sample, int index) : ISoundEffectVoice
+    {
+        private void Command(SoundCommand command, float value = 0)
+        {
+            if (sample.FirstVoice == 0)
             {
                 if (command is SoundCommand.Stop or SoundCommand.Release) return;
-                fixed (byte* data = wave.Span) handle = AppleNative.SoundCreate(data, wave.Length);
-                if (handle == 0) throw new IOException("Could not queue an iOS sound effect.");
+                sample.Load();
             }
-            if (AppleNative.SoundCommand(handle, (int)command, value) < 0)
+            if (AppleNative.SoundCommand(sample.FirstVoice + index, (int)command, value) < 0)
                 throw new IOException($"Audio command {command} failed.");
         }
         public void PlayIfIdle() => Command(SoundCommand.Play);
         public void StopAndReset() => Command(SoundCommand.Stop);
         public void SetVolume(float amplitude) => Command(SoundCommand.Volume, amplitude);
-        public void Dispose()
-        {
-            if (handle == 0) return;
-            Command(SoundCommand.Release);
-            handle = 0;
-        }
+        public void Dispose() => Command(SoundCommand.Release);
     }
 }
 
