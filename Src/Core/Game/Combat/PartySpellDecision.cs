@@ -23,6 +23,9 @@ internal sealed class PartySpellDecision
         nextDecision = new uint[runtime.Actors.Count];
     }
 
+    /// <summary>Last clock tick before the next automatic spell check can run.</summary>
+    internal uint NextDecision(int actorIndex) => nextDecision[actorIndex];
+
     public int Select(int actorIndex, uint now, out byte facing)
     {
         var image = runtime.Actors[actorIndex];

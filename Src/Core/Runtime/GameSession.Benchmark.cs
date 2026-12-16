@@ -15,6 +15,8 @@ public sealed partial class GameSession
     private bool benchmarkRequested, benchmarkCancelled;
     private string? benchmarkScene;
     private int benchmarkSecond;
+    private long rolandFirstAttackMs, rolandMovingMs, rolandSampleMs;
+    private bool rolandWasMoving;
 
     /// <summary>Run an isolated combat fixture without touching the campaign, profiles or reward pipeline.</summary>
     private void RunCombatBenchmark(IMobileUiChannel channel)
@@ -105,6 +107,9 @@ public sealed partial class GameSession
             new CombatScanInput(static _ => false), () => CurrentEffectsVolume, transport,
             () => gate.Clock.Milliseconds, gate.Clock.Milliseconds);
         combat.Execution.Controller.SetAutomation(true);
+        rolandFirstAttackMs = -1;
+        rolandMovingMs = 0;
+        rolandWasMoving = false;
         Console.WriteLine($"Benchmark round={round} allies={allies} enemies={enemies}.");
         var limiter = presenter as IFrameWaitLimiter;
         if (limiter is not null)
@@ -126,7 +131,7 @@ public sealed partial class GameSession
             benchmarkClock.Stop();
         }
         combat.Execution.Timings.Report();
-        Console.WriteLine($"Benchmark roundEnd frames={combat.Coordinator.FrameSerial} randomCalls={battle.Calls} setupCalls={encounter.Calls}.");
+        Console.WriteLine($"Benchmark roundEnd frames={combat.Coordinator.FrameSerial} randomCalls={battle.Calls} setupCalls={encounter.Calls} rolandFirstAttackMs={rolandFirstAttackMs} rolandMovingMs={rolandMovingMs}.");
         if (combat.Coordinator.FrameSerial < 2)
             throw new InvalidDataException("Benchmark encounter ended before combat started.");
     }
@@ -139,7 +144,16 @@ public sealed partial class GameSession
             benchmarkScene = "benchmark";
             benchmarkClock.Start();
         }
-        int elapsed = (int)(benchmarkClock.ElapsedMilliseconds / 1000);
+        long now = benchmarkClock.ElapsedMilliseconds;
+        var runtime = combat.Execution.Runtime;
+        var roland = runtime.ActorSlots[runtime.Scene.PartyStartIndex].State;
+        if (rolandWasMoving) rolandMovingMs += now - rolandSampleMs;
+        rolandSampleMs = now;
+        rolandWasMoving = roland.Active != 0 && roland.JumpStage == 0
+            && roland.Motion is (int)CombatMotionKind.Walk or (int)CombatMotionKind.Run;
+        if (rolandFirstAttackMs < 0 && roland.Motion == (int)CombatMotionKind.Attack)
+            rolandFirstAttackMs = now;
+        int elapsed = (int)(now / 1000);
         if (elapsed == benchmarkSecond) return false;
         benchmarkSecond = elapsed;
         if (elapsed % 15 == 0 || elapsed >= BenchmarkSeconds)

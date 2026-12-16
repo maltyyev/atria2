@@ -596,6 +596,24 @@ The Windows `--autosave-session` check loaded each of two isolated pre-battle sa
 
 EBAT916 uses encounter seed 123 and combat seed 1,839,214,261, the state at the start of combat in build 28. The diagnostic log splits the ten setup draws from the combat count. At 48 and 540 passes per awake millisecond the fixed-clock replays matched the previous 3,000-frame digests, pass counts, first damage and total random draws.
 
+### Build 29 combat waits
+
+The iOS host can wake on input. After the normal post-render check, it compares the first two further actor passes with the same millisecond timestamp. A change in targets, actor samples, scrolling or RNG calls keeps polling active for the rest of that tick. Pending spawns, jumps, HP animation, an unbound animation frame and armed hit rectangles also keep the loop active. The nearest simulation or render deadline limits the wait. Input and focus changes can wake it earlier. Windows and Xbox keep their polling paths.
+
+An early version checked random calls and deadlines alone. At 9,337 ms in the 48-pass replay, a combatant entered an attack on the following pass without rolling. The final check also compares what earlier actors can see after later actors finish their turns.
+
+Fixed-clock EBAT916 runs used six allies, nine opponents, 75 seconds, alternating 5 and 13 ms display budgets, and the same initial battle RNG state as build 28. Each row matched all 3,000 rendered frames and sampled actor states, the first damage time (2.925 s), combat RNG calls and Roland's motion timings.
+
+| Passes per awake ms | Build 28 passes | Build 29 passes | Reduction | Roland first attack, s | Walk/run, s | Attack, s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | 2,489,120 | 2,078,263 | 16.51% | 1.281 | 23.844 | 31.826 |
+| 160 | 7,914,038 | 6,456,181 | 18.42% | 5.379 | 28.007 | 30.912 |
+| 540 | 27,920,205 | 22,909,425 | 17.95% | 1.281 | 24.607 | 28.170 |
+
+With combat seeds 1, 7, 42, 123 and 903, eight passes per awake millisecond and 20 seconds per seed, the two schedules produced identical digests over 100,000 clock samples. These include encoded actors, targets, globals, global statuses, camera, wave counters, animation indices and RNG. The SBATTL02 baseline also compares eight passes per millisecond with and without simulated waits. Live device timings depend on how often a rolling decision actually runs. On iPhone, the temporary benchmark samples Roland's motion at logical frames, so times have roughly one frame of uncertainty.
+
+A second set of five replays repeated the same comparison with scripted directions, jumps and attacks. The simulated input woke the host on both press and release. An initial mismatch in the manual movement timer exposed a step update that runs even when the player stands still. Including its deadline restored all five digests, with 488,813 passes compared with 556,033.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

@@ -23,9 +23,19 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     private readonly ICombatPresentationHost presentation;
     private readonly Func<uint> readClock, sampleInputClock;
     private readonly CombatGlobalUiRaster uiRaster;
-#if ATRIA_FRAME_STATS
     private readonly LegacyRandom random;
-#endif
+    private uint observedAt, checkedAt = uint.MaxValue;
+    private ulong observedRolls;
+    private (int X, int Y) observedCamera;
+    private DecisionSample[]? observations;
+
+    // An actor can react on the next pass to someone processed later in this one.
+    private readonly record struct DecisionSample(int Active, int Flags, int Motion, int Frame, int Health,
+        int X, int Y, int Depth, int TrackingX, int Facing, int Target)
+    {
+        public DecisionSample(CombatActorState a, int target) : this(a.Active, a.ActionFlags, a.Motion,
+            a.FrameIndex, a.Health, a.SpriteX, a.SpriteY, a.Depth, a.TrackingX, a.Facing, target) { }
+    }
     public CombatExecutionRuntime Execution
     {
         get;
@@ -77,8 +87,8 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             Ui.ShowConsumedItemNotice(item);
         });
         Execution.VisualDetail = initialVisualDetail;
-#if ATRIA_FRAME_STATS
         this.random = random;
+#if ATRIA_FRAME_STATS
         if (presentation is NativeCombatPresentationHost native) native.Timings = Execution.Timings;
 #endif
         Coordinator = new(this, schedule);
@@ -136,7 +146,7 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             next = Math.Min(next, actor.AnimationDeadline);
         }
         next = EarlierExpiry(next, Execution.Magic.GlobalStatus);
-        return (int)Math.Clamp((long)next - unchecked((int)milliseconds) - 1, 0, 17);
+        return BeforeDeadline(next, unchecked((int)milliseconds));
 
         static int EarlierExpiry(int next, ReadOnlySpan<CombatStatusSlot> slots)
         {
@@ -144,6 +154,68 @@ public sealed class CombatExecutionHost : ICombatSerialHost
                 if (slot.Deadline != 0) next = Math.Min(next, slot.Deadline);
             return next;
         }
+    }
+
+    // Leave the final millisecond to the game thread and bound the time until the next pump.
+    private static int BeforeDeadline(int next, int now) => (int)Math.Clamp((long)next - now - 1, 0, 17);
+
+    /// <summary>Compare two passes at the same clock tick. A roll or a changed target keeps the loop running.</summary>
+    internal int SettledWaitBudget(uint milliseconds)
+    {
+        if (checkedAt == milliseconds) return 0;
+        var runtime = Execution.Runtime;
+        var actors = runtime.ActorSlots;
+        var camera = Execution.Camera.Primary;
+        if (observations is null || observedAt != milliseconds)
+        {
+            observedAt = milliseconds;
+            observedRolls = random.Calls;
+            observedCamera = (camera.X, camera.Y);
+            observations ??= new DecisionSample[actors.Length];
+            for (int i = 0; i < actors.Length; i++)
+                observations[i] = new(actors[i].State, runtime.TargetIndices[i]);
+            return 0;
+        }
+        checkedAt = milliseconds;
+        if (observedRolls != random.Calls || observedCamera != (camera.X, camera.Y)
+            || Coordinator.Completed || Coordinator.NativePause) return 0;
+        if (Execution.GlobalEffectBusy) return IdleWaitBudget(milliseconds);
+
+        int now = unchecked((int)milliseconds);
+        int next = Math.Min(unchecked((int)Ui.Schedule.Deadline), runtime.NextStatusExpiry);
+        for (int i = 0; i < actors.Length; i++)
+        {
+            var image = actors[i];
+            var actor = image.State;
+            if (actor.SpawnCondition != 0 || observations[i] != new DecisionSample(actor, runtime.TargetIndices[i])) return 0;
+            if (actor.Active == 0) continue;
+            // An empty attack rectangle can stay latched until a different sprite is bound.
+            if (actor.JumpStage != 0 || actor.DisplayedHealth > actor.Health
+                || image.Animation?.BoundFrameIndex != actor.FrameIndex
+                || (actor.HitLatch != 0 && actor.AttackLeft != actor.AttackRight)) return 0;
+            if (actor.ControlledBy != 0)
+            {
+                // Manual walking updates the step timer even with both directions released.
+                if (actor.ActionFlags == 0 && actor.Motion == (int)CombatMotionKind.Idle)
+                    next = Math.Min(next, actor.MovementDeadline);
+                else if (actor.ActionFlags < 2 || (actor.ActionFlags & (int)CombatActionFlags.CanChain) != 0)
+                    return 0;
+            }
+            else if (actor.ActionFlags == (int)CombatActionFlags.Ready) return 0;
+            else if (actor.ActionFlags == (int)CombatActionFlags.Moving)
+            {
+                next = Math.Min(next, actor.MovementDeadline);
+                if (actor.AttackDecisionDeadline >= now) next = Math.Min(next, actor.AttackDecisionDeadline);
+                if (actor.SpecialActionDeadline >= now) next = Math.Min(next, actor.SpecialActionDeadline);
+                int turn = unchecked(actor.FacingDecisionTime + BanditAiDecision.FacingInterval);
+                if (turn >= now) next = Math.Min(next, turn);
+                if (actor.Team >= 100 && Execution.Controller.Spells is { } spells)
+                    next = Math.Min(next, unchecked((int)spells.NextDecision(i)));
+            }
+            if (actor.RecoverableHealth > 0) next = Math.Min(next, actor.HealthRecoveryDeadline);
+            next = Math.Min(next, actor.AnimationDeadline);
+        }
+        return BeforeDeadline(next, now);
     }
 
     private uint SampleInputClock()

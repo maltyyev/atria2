@@ -131,6 +131,8 @@ public static class CombatEncounterDiagnostic
         string reference = Replay(123);
         if (Replay(123, waitForIdle: true) != reference)
             throw new InvalidOperationException("Waiting in idle periods changed combat.");
+        if (Replay(123, passes: 8, writeRow: false) != Replay(123, passes: 8, waitForIdle: true))
+            throw new InvalidOperationException("Waiting between repeated passes changed combat.");
         foreach (int period in new[] { 8, 16, 33 })
             if (Replay(123, cached: period) != reference)
                 throw new InvalidOperationException($"Cached redraws every {period} ms changed combat.");
@@ -139,7 +141,7 @@ public static class CombatEncounterDiagnostic
         if (Replay(123) != reference) throw new InvalidOperationException("Identical combat inputs diverged.");
         for (uint seed = 1; seed <= 100; seed++) Replay(seed);
 
-        string Replay(uint seed, int step = 1, int passes = 1, int cached = 0, bool waitForIdle = false)
+        string Replay(uint seed, int step = 1, int passes = 1, int cached = 0, bool waitForIdle = false, bool writeRow = true)
         {
             var random = new LegacyRandom(1);
             var held = new HashSet<byte>();
@@ -153,19 +155,24 @@ public static class CombatEncounterDiagnostic
             using var frames = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var states = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             bool afterRender = false;
+            bool waitedBetweenPasses = false;
             int resumeAt = 0;
             for (int t = 0; t <= 15000 && !host.Coordinator.Completed; t += step)
             {
                 if (t < resumeAt) continue;
                 now = 1000 + (uint)t;
-                for (int pass = 0; pass < passes && !host.Coordinator.Completed; pass++)
+                for (int pass = 0; pass < passes && !host.Coordinator.Completed && t >= resumeAt; pass++)
                 {
                     var result = host.OuterOpportunity();
                     held.Clear();
-                    if (waitForIdle && afterRender && !result.LogicalFrameProduced)
+                    if (waitForIdle && !result.LogicalFrameProduced)
                     {
-                        int budget = host.IdleWaitBudget(now);
-                        if (budget > 1) resumeAt = t + budget;
+                        int budget = afterRender ? host.IdleWaitBudget(now) : host.SettledWaitBudget(now);
+                        if (budget > 0)
+                        {
+                            resumeAt = t + budget;
+                            waitedBetweenPasses |= !afterRender;
+                        }
                     }
                     afterRender = result.LogicalFrameProduced;
                     if (result.LogicalFrameProduced)
@@ -188,7 +195,9 @@ public static class CombatEncounterDiagnostic
             }
             string digest = $"{first},{party},{enemies},{random.Calls},{Convert.ToHexString(frames.GetHashAndReset())},{Convert.ToHexString(states.GetHashAndReset())}";
             if (waitForIdle && resumeAt == 0) throw new InvalidOperationException("Replay never exercised an idle wait.");
-            if (!waitForIdle) output.WriteLine($"{seed},{step},{passes},{cached},{host.Coordinator.FrameSerial},{presented},{digest}");
+            if (waitForIdle && passes > 1 && !waitedBetweenPasses)
+                throw new InvalidOperationException("Replay never exercised a repeated-pass wait.");
+            if (!waitForIdle && writeRow) output.WriteLine($"{seed},{step},{passes},{cached},{host.Coordinator.FrameSerial},{presented},{digest}");
             return digest;
         }
     }

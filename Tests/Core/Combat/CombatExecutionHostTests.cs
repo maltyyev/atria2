@@ -107,7 +107,7 @@ public static class CombatExecutionHostTests
         byte[] snapshot = entry.Runtime.Actors.SelectMany(a => a.State.ToArray()).Concat(PartyCodec.Encode(state.Party)).Concat(state.Globals.SelectMany(v => BitConverter.GetBytes(v))).Concat(particleState.SelectMany(v => BitConverter.GetBytes(v))).Concat(CombatStatusCodec.Encode(host.Execution.Magic.GlobalStatus)).ToArray();
         var retained = new CombatExecutionHost(root, entry, state, random, bindings, input, () => -10000, new Transport(), () => now, now, 205, 3);
         Check(retained.Ui.Schedule.Period == 205 && retained.Execution.VisualDetail == 3, "A later battle receives retained E/R speed and Q/W detail rather than reinitializing application defaults.");
-        CheckWaitBudget(retained);
+        CheckWaitBudget(retained, random);
         CheckStatusDeadlines(retained, ref now);
         Check(encounter.CaptureRuntime() == prepared, "The battle changed the encounter generator.");
         return new(snapshot, transport.Pixels, random.State, random.Calls, transport.Presents);
@@ -159,7 +159,7 @@ public static class CombatExecutionHostTests
     }
 
     /// <summary>Check the wait bound on a spent encounter after taking the replay snapshot.</summary>
-    private static void CheckWaitBudget(CombatExecutionHost host)
+    private static void CheckWaitBudget(CombatExecutionHost host, LegacyRandom random)
     {
         var actors = host.Execution.Runtime.Actors;
         foreach (var image in actors) image.State.Active = 0;
@@ -197,9 +197,60 @@ public static class CombatExecutionHostTests
         actor.ControlledBy = 0;
         actor.ActionFlags = (int)CombatActionFlags.Moving;
         Check(host.IdleWaitBudget(1000) == 0, "AI attack decisions need the original opportunities.");
+        CheckSettledWait(host, random);
         actor.ActionFlags = (int)CombatActionFlags.Busy;
         actor.SpawnCondition = 1;
         Check(host.IdleWaitBudget(1000) == 0, "Wave counters must run on every opportunity.");
+    }
+
+    /// <summary>A decision made later in a pass must remain visible to earlier actors on the next pass.</summary>
+    private static void CheckSettledWait(CombatExecutionHost host, LegacyRandom random)
+    {
+        var runtime = host.Execution.Runtime;
+        var image = runtime.Actors[0];
+        var actor = image.State;
+        host.Execution.AdvanceStatuses(1000);
+        actor.FrameIndex = checked((short)image.Animation!.BoundFrameIndex);
+        actor.AnimationDeadline = 1050;
+        actor.MovementDeadline = 1020;
+        actor.AttackDecisionDeadline = 1014;
+        actor.SpecialActionDeadline = 0;
+        actor.FacingDecisionTime = 1000;
+        actor.HitLatch = 1;
+        actor.AttackLeft = actor.AttackRight;
+        Check(Pair(1000) == 13 && host.SettledWaitBudget(1000) == 0, "Wait once, before the next attack decision.");
+        Check(Pair(1001, () => random.Next()) == 0, "A rolling attack may run again during this tick.");
+        Check(Pair(1002, () => actor.TrackingX++) == 0, "An actor moved after its pursuer chose a move.");
+        Check(Pair(1003, () => runtime.TargetIndices[0]++) == 0, "The target changed between passes.");
+        runtime.TargetIndices[0]--;
+        actor.TrackingX--;
+        actor.AttackLeft++;
+        Check(Pair(1004) == 0, "An armed attack prevents waiting.");
+        actor.AttackLeft--;
+        actor.MovementDeadline = 1007;
+        Check(Pair(1005) == 1, "A step comes before the next attack.");
+        actor.JumpStage = 1;
+        actor.MovementDeadline = 1020;
+        Check(Pair(1006) == 0, "Jump forecasts require each opportunity.");
+        actor.JumpStage = 0;
+        actor.DisplayedHealth++;
+        Check(Pair(1007) == 0, "The visible health bar is still catching up.");
+        actor.DisplayedHealth--;
+        actor.SpawnCondition = 1;
+        Check(Pair(1008) == 0, "Pending waves must keep advancing.");
+        actor.SpawnCondition = actor.HitLatch = 0;
+        actor.ControlledBy = 1;
+        actor.ActionFlags = actor.Motion = 0;
+        actor.MovementDeadline = 1011;
+        Check(Pair(1009) == 1, "Manual idle updates the movement deadline even without a direction.");
+        actor.ControlledBy = 0;
+
+        int Pair(uint time, Action? between = null)
+        {
+            Check(host.SettledWaitBudget(time) == 0, "The first observation cannot prove stability.");
+            between?.Invoke();
+            return host.SettledWaitBudget(time);
+        }
     }
 
     private sealed record Snapshot(byte[] State, ushort[] Pixels, uint RandomState, ulong RandomCalls, int Presents);

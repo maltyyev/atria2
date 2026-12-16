@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <AssemblyName>Atria.Ios</AssemblyName>
-    <Version>0.19.2-ios.18</Version>
+    <Version>0.19.2-ios.19</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RootNamespace>Atria.Hosts.Ios</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

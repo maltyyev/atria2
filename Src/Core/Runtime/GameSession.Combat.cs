@@ -245,9 +245,11 @@ public sealed partial class GameSession
                     return default;
 #endif
                 // Pump once after the display wait before deciding whether the simulation can rest.
-                if (afterRender && !pass.LogicalFrameProduced && waiter is not null)
+                if (waiter is not null && !pass.LogicalFrameProduced)
                 {
-                    int budget = combat.IdleWaitBudget(gate.Clock.Milliseconds);
+                    uint sampled = pass.SampledMilliseconds;
+                    int budget = afterRender ? combat.IdleWaitBudget(sampled) : combat.SettledWaitBudget(sampled);
+                    if (budget > 0) budget -= unchecked((int)(gate.Clock.Milliseconds - sampled));
                     if (budget > 0)
                     {
 #if ATRIA_FRAME_STATS

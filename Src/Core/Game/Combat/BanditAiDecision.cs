@@ -5,6 +5,8 @@ namespace Atria.Core.Game.Combat;
 /// <summary>Actual type9 decision40f4a0 and movement preparation40dc30, after native target selection.</summary>
 public static class BanditAiDecision
 {
+    internal const int FacingInterval = 1000;
+
     //40e1a0 type9 AD1 branch: timed movement, run-stop gate, then one actual attack-decision roll.
     public static void Continue(
         CombatActorState actor,
@@ -227,7 +229,7 @@ public static class BanditAiDecision
     internal static void FollowFacing(CombatActorState actor, CombatActorState? target, CombatAnimationCursor animation, uint milliseconds)
     {
         int now = unchecked((int)milliseconds);
-        if (actor.ActionFlags == (int)CombatActionFlags.Busy || target is null || unchecked(now - actor.FacingDecisionTime) <= 999)
+        if (actor.ActionFlags == (int)CombatActionFlags.Busy || target is null || unchecked(now - actor.FacingDecisionTime) < FacingInterval)
         {
             return;
         }
