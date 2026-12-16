@@ -58,8 +58,10 @@ public static class SpriteRaster
                 continue;
             }
 
-            long start = (long)x + run.X, end = start + run.Colors.Length;
-            bool paired = run.Alpha.Length != 0;
+            var colors = run.Colors;
+            var alpha = run.Alpha;
+            long start = (long)x + run.X, end = start + colors.Length;
+            bool paired = alpha.Length != 0;
             if (paired && blend != SpriteBlend.AlphaPercent)
             {
                 throw new InvalidOperationException("Alpha-pair sprite requires its recovered alpha raster mode.");
@@ -77,7 +79,7 @@ public static class SpriteRaster
                 throw new NotSupportedException("Legacy alpha raster has a misaligned scratch-buffer write when clipped on the left.");
             }
 
-            for (int i = 0; i < run.Colors.Length; i++)
+            for (int i = 0; i < colors.Length; i++)
             {
                 // Native mirrored origin is x+width, not x+width-1 (0x438a50).
                 long column = mirrored ? (long)x + frame.Width - run.X - i : start + i;
@@ -87,7 +89,7 @@ public static class SpriteRaster
                 }
 
                 int target = (int)row * stride + (int)column;
-                ushort source = run.Colors[i], old = destination[target];
+                ushort source = colors[i], old = destination[target];
                 if (!overlay.IsEmpty)
                 {
                     byte opacity = blend switch
@@ -96,7 +98,7 @@ public static class SpriteRaster
                         SpriteBlend.HalfType3 when run.Opcode == 0 => 255,
                         SpriteBlend.HalfType3 or SpriteBlend.HalfAll or SpriteBlend.ComponentAverageAll => 128,
                         SpriteBlend.AlphaPercent when run.Opcode == 0 => 255,
-                        SpriteBlend.AlphaPercent when paired => (byte)(run.Alpha[i] * 255 / 100),
+                        SpriteBlend.AlphaPercent when paired => (byte)(alpha[i] * 255 / 100),
                         _ => throw new InvalidOperationException("Missing per-pixel alpha.")
                     };
                     OverlaySurface.Blend565(overlay, target, source, opacity);
@@ -108,7 +110,7 @@ public static class SpriteRaster
                     SpriteBlend.HalfType3 or SpriteBlend.HalfAll => Half565(source, old),
                     SpriteBlend.ComponentAverageAll => AverageComponents565(source, old),
                     SpriteBlend.AlphaPercent when run.Opcode == 0 => source,
-                    SpriteBlend.AlphaPercent when paired => Alpha565(source, old, run.Alpha[i]),
+                    SpriteBlend.AlphaPercent when paired => Alpha565(source, old, alpha[i]),
                     SpriteBlend.AlphaPercent => throw new InvalidOperationException("Missing per-pixel alpha."),
                     _ => throw new ArgumentOutOfRangeException(nameof(blend))
                 };
@@ -124,16 +126,17 @@ public static class SpriteRaster
             throw new ArgumentException("Invalid ARGB artwork destination.");
         foreach (SpriteRun run in frame.Runs)
         {
+            var colors = run.Colors;
             for (int row = 0; row < scale; row++)
             {
                 long targetY = y + (long)run.Y * scale + row;
                 if ((ulong)targetY >= (uint)height) continue;
-                for (int i = 0; i < run.Colors.Length; i++)
+                for (int i = 0; i < colors.Length; i++)
                 {
                     long targetX = x + ((long)run.X + i) * scale;
                     int left = (int)Math.Clamp(targetX, 0, width);
                     int right = (int)Math.Clamp(targetX + scale, 0, width);
-                    destination.Slice((int)targetY * stride + left, right - left).Fill(ToBgra32(run.Colors[i]));
+                    destination.Slice((int)targetY * stride + left, right - left).Fill(ToBgra32(colors[i]));
                 }
             }
         }

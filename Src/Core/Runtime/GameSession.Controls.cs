@@ -87,9 +87,15 @@ public sealed partial class GameSession
     private void PollSessionInput()
     {
         CheckLifetime();
-        if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
+        var mobileChannel = window as IMobileUiChannel;
+        if (mobileChannel is not null) PublishMobileUiSnapshot(mobileChannel);
         controls?.Poll(window);
-        PollMobileUi();
+        if (mobileChannel is not null)
+        {
+            // Native menus use the freshly sampled input source for hints and scrolling.
+            if (mobileUiSnapshot?.Menu is not null) PublishMobileUiSnapshot(mobileChannel);
+            PollMobileCommand(mobileChannel);
+        }
 #if ATRIA_FRAME_STATS
         if (benchmarkScene is not null)
         {

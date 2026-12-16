@@ -228,6 +228,12 @@ public sealed partial class GameSession
     {
         if (window is not IMobileUiChannel channel) return;
         PublishMobileUiSnapshot(channel);
+        PollMobileCommand(channel);
+    }
+
+    /// <summary>Consumes one command in the published context and refreshes the resulting screen.</summary>
+    private void PollMobileCommand(IMobileUiChannel channel)
+    {
         if (!window.Focused || !channel.TryDequeueUiCommand(out var command)) return;
         if (command.ContextId == mobileUiContextId)
             DispatchMobileUiCommand(command);

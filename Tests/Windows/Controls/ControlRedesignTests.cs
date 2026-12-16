@@ -663,6 +663,16 @@ public static class ControlRedesignTests
         Poll();
         Check(changes == 0 && input.CurrentInputSource.Kind == InputSourceKind.Keyboard, "startup polling does not invent source activity");
         Check(input.CurrentInputSource.Kind == InputSourceKind.Keyboard, "neutral first connection does not select a gamepad source");
+        window.ClientSize = (1280, 960);
+        Poll();
+        Poll();
+        Check(input.MouseX == 50 && input.MouseY == 50 && changes == 0, "stationary pointer remaps across resize without movement");
+        window.ClientSize = (960, 480);
+        Poll();
+        Check(input.MouseX == -1 && input.MouseY == -1 && changes == 0, "stationary pointer maps outside the letterboxed viewport");
+        window.ClientSize = (640, 480);
+        Poll();
+        Check(input.MouseX == 100 && input.MouseY == 100 && changes == 0, "stationary pointer returns to the game viewport");
         window.MouseX++;
         Poll();
         Check(input.CurrentInputSource.Kind == InputSourceKind.Mouse && changes == 1, "native pointer movement selects mouse");

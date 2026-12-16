@@ -645,6 +645,25 @@ One display interval exceeded 50 ms across all four runs. It spanned three callb
 
 Build 28 did not log Roland individually on the device. His first attack occurred later in run 2, while run 4 had the most movement. Fixed seeds reproduce the starting state. Live scheduling still changes the number of random draws. The controlled replays above provide the direct comparison of behavior.
 
+### Build 30, sprite storage and unchanged input
+
+In the fixed-clock EBAT916 replay, allocation tracing led back to the first use of spell animations, including projectile forecasts. Turning on the combat counters added 1,064 bytes in the 48-pass case and 104 bytes in the 160-pass case. The probe covers the managed combat loop, excluding Swift, audio playback and session log formatting.
+
+Each decoded frame now stores its colors and alpha values in a shared word array. A comparison against 890f5a1 checked both SPR archives in the Windows and staged iOS assets. All 8,137 frames matched on each platform, including metadata, rectangles, points, packet positions, opcodes, colors and alpha. On the Windows corpus, cumulative allocations for SPR.000 fell from 348,664,384 to 177,081,576 bytes. AT2SPR.000 fell from 15,116,240 to 10,723,448 bytes.
+
+The same Windows process ran the 48-pass replay first and the 160-pass replay second for each version. The first includes cold initialization. Compare matching rows across versions. Allocation totals measure bytes allocated over 75 simulated seconds, including temporary objects.
+
+| Passes per awake ms | Build 29, MiB | Build 30, MiB | Reduction |
+| ---: | ---: | ---: | ---: |
+| 48 | 57.13 | 45.46 | 20.4% |
+| 160 | 64.37 | 46.24 | 28.2% |
+
+At 48, 160 and 540 passes per awake ms the hashes of all 3,000 rendered frames and sampled actor fields matched build 29 in each case. Pass counts, RNG calls and first HP loss at 2.925 s also matched.
+
+The input router reads the window size once and reuses mapped coordinates until the pointer or window changes. Native menus still refresh input hints after polling. Other scenes skip the duplicate snapshot calculation and still process commands on each poll. A Windows probe ran MobileWindow.Pump and InputRouter.Poll with unchanged input in two batches per version in ABBA order. Each batch included one warm-up and five timed blocks of one million polls. Median elapsed time fell from 166.7 to 138.8 ns per poll with zero managed allocations in both versions. This probe excludes the session UI and physical controller transport.
+
+The hosted mobile menu test passed with the 01MERCEN autosave. A separate October manual save from the 0.18.0 backup failed the uppercase location-label assertion with both the original and updated Core.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

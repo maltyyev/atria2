@@ -380,46 +380,36 @@ public sealed class InputRouter : IDisposable
     /// <summary>Samples the shared window, physical devices, and activity source.</summary>
     public void Poll(IGameWindow window)
     {
-        bool mouseMoved = false;
-        if (window.Focused)
-        {
-            var clientSize = window.ClientSize;
-            mouseMoved = lastWindowMouseX != int.MinValue && clientSize == lastWindowSize && (window.MouseX != lastWindowMouseX || window.MouseY != lastWindowMouseY)
-                || window.MouseWheelDelta != 0;
-            lastWindowMouseX = window.MouseX;
-            lastWindowMouseY = window.MouseY;
-            lastWindowSize = clientSize;
-        }
-        else
-        {
-            lastWindowMouseX = lastWindowMouseY = int.MinValue;
-        }
-        InputActivity externalActivity = window is IInputActivitySource activitySource ? activitySource.LastInputActivity : default;
-
         var size = window.ClientSize;
-        var v = Viewport.Fit(size.Width, size.Height);
-        if (v.TryMapInput(window.MouseX, window.MouseY, out int x, out int y))
+        int mouseX = window.MouseX, mouseY = window.MouseY;
+        bool focused = window.Focused;
+        bool sameViewport = lastWindowMouseX != int.MinValue && size == lastWindowSize;
+        bool moved = mouseX != lastWindowMouseX || mouseY != lastWindowMouseY;
+        bool mouseMoved = focused && ((sameViewport && moved) || window.MouseWheelDelta != 0);
+        if (!sameViewport || moved)
         {
-            MouseX = x;
-            MouseY = y;
+            bool inside = Viewport.Fit(size.Width, size.Height).TryMapInput(mouseX, mouseY, out int x, out int y);
+            MouseX = inside ? x : -1;
+            MouseY = inside ? y : -1;
+            lastWindowSize = size;
+            lastWindowMouseX = mouseX;
+            lastWindowMouseY = mouseY;
         }
-        else
-        {
-            MouseX = MouseY = -1;
-        }
+        if (!focused) lastWindowMouseX = lastWindowMouseY = int.MinValue;
+        InputActivity externalActivity = window is IInputActivitySource activitySource ? activitySource.LastInputActivity : default;
 
         Poll(
             window.ScanKeys,
             window.ScanPressed,
             [window.LeftButton, window.RightButton, window.MiddleButton],
-            window.Focused,
+            focused,
             Environment.TickCount64,
             window.MousePressed,
             mouseMoved,
             externalActivity,
             window as IMobileUiChannel
         );
-        if (window.Focused)
+        if (focused)
         {
             wheel += window.MouseWheelDelta;
         }

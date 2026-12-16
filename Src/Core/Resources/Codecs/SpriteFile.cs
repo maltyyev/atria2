@@ -8,7 +8,39 @@ namespace Atria.Core.Resources.Codecs;
 // Format read by 0x4364d0/0x4367d0. Disk metadata is retained without guessing gameplay meanings.
 public readonly record struct SpriteRectangle(short A, short B, short C, short D);
 public readonly record struct SpritePoint(short X, short Y);
-public sealed record SpriteRun(int X, int Y, ushort Opcode, ushort[] Colors, ushort[] Alpha);
+
+/// <summary>A visible row segment. Its colors and optional alpha values occupy adjacent slices of the frame buffer.</summary>
+public readonly struct SpriteRun
+{
+    private readonly ushort[] words;
+    private readonly int offset;
+    private readonly bool paired;
+    public ushort X { get; }
+    public ushort Y { get; }
+    public ushort Opcode { get; }
+    public ushort Length { get; }
+    public Span<ushort> Colors => words.AsSpan(offset, Length);
+    public Span<ushort> Alpha => paired ? words.AsSpan(offset + Length, Length) : [];
+
+    internal SpriteRun(int x, int y, ushort opcode, ushort[] words, int offset, int length, bool paired)
+    {
+        X = checked((ushort)x);
+        Y = checked((ushort)y);
+        Opcode = opcode;
+        this.words = words;
+        this.offset = offset;
+        Length = checked((ushort)length);
+        this.paired = paired;
+    }
+
+    public SpriteRun(int x, int y, ushort opcode, ushort[] colors, ushort[] alpha)
+        : this(x, y, opcode, alpha.Length == 0 ? colors : [.. colors, .. alpha], 0, colors.Length, alpha.Length != 0)
+    {
+        if (alpha.Length != 0 && alpha.Length != colors.Length)
+            throw new ArgumentException("Sprite colors and alpha must have matching lengths.", nameof(alpha));
+    }
+}
+
 public sealed record SpriteFrame(
     ushort Metadata0,
     ushort Metadata1,
@@ -63,6 +95,9 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
             }
 
             var stream = new CodecReader(reader.Take((int)streamSize));
+            // Packet headers and skips consume space too, so the stream bounds all decoded words.
+            var words = new ushort[streamSize / sizeof(ushort)];
+            int used = 0;
             runs.Clear();
             int x = 0, y = 0;
             bool ended = false;
@@ -100,12 +135,18 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
 
                 if (op != 1)
                 {
-                    var colors = new ushort[count];
-                    var alpha = alphaFormat == 1 && op == 3 ? new ushort[count] : [];
+                    bool paired = alphaFormat == 1 && op == 3;
+                    int wordCount = paired ? count * 2 : count;
+                    if (wordCount * sizeof(ushort) > stream.Remaining)
+                        throw new InvalidDataException("Truncated sprite run.");
+
+                    var run = new SpriteRun(x, y, op, words, used, count, paired);
+                    var colors = run.Colors;
+                    var alpha = run.Alpha;
                     // Opaque runs store contiguous little-endian words. Alpha runs interleave two words.
                     if (alpha.Length == 0 && BitConverter.IsLittleEndian)
                     {
-                        stream.Take(count * sizeof(ushort)).CopyTo(MemoryMarshal.AsBytes(colors.AsSpan()));
+                        stream.Take(count * sizeof(ushort)).CopyTo(MemoryMarshal.AsBytes(colors));
                     }
                     else
                     {
@@ -121,7 +162,8 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
                         }
                     }
 
-                    runs.Add(new(x, y, op, colors, alpha));
+                    used += wordCount;
+                    runs.Add(run);
                 }
 
                 x += count;

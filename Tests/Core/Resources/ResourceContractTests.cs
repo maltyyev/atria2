@@ -322,7 +322,7 @@ public static class ResourceContractTests
     /// <summary>Decode two different frames and reject short pixel packets and invalid alpha.</summary>
     private static void CheckSpriteRuns()
     {
-        static byte[] Sprite(ushort alpha, bool truncate = false)
+        static byte[] Sprite(ushort alpha, bool truncate = false, bool mixed = false)
         {
             using var stream = new MemoryStream();
             using var writer = new BinaryWriter(stream);
@@ -342,7 +342,8 @@ public static class ResourceContractTests
             }
             if (truncate) Frame(0, 2, 0x1234);
             else Frame(0, 2, 0x1234, 0xabcd, 2, 4);
-            Frame(1, 1, 3, 1, 0x5678, alpha, 2, 4);
+            if (mixed) Frame(3, 1, 0x5678, alpha, 0, 1, 0xcafe, 2, 4);
+            else Frame(1, 1, 3, 1, 0x5678, alpha, 2, 4);
             return stream.ToArray();
         }
 
@@ -351,6 +352,11 @@ public static class ResourceContractTests
         var second = frames[1].Runs.Single();
         Check(first.X == 0 && first.Colors is [0x1234, 0xabcd] && first.Alpha.Length == 0, "Opaque sprite words.");
         Check(second.X == 1 && second.Colors is [0x5678] && second.Alpha is [75], "Alpha frame owns its runs.");
+        var mixed = SpriteFile.Decode(Sprite(75, mixed: true)).Frames[1].Runs;
+        Check(mixed.Length == 2 && mixed[1].X == 1 && mixed[1].Colors is [0xcafe], "Opaque run starts after both alpha words.");
+        mixed[1].Colors[0] = 0x1234;
+        Check(mixed[0].Colors is [0x5678] && mixed[0].Alpha is [75] && mixed[1].Colors is [0x1234],
+            "Artwork edits stay within one run of a mixed frame.");
         Reject<InvalidDataException>(() => SpriteFile.Decode(Sprite(101)));
         Reject<InvalidDataException>(() => SpriteFile.Decode(Sprite(75, truncate: true)));
     }

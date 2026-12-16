@@ -236,7 +236,7 @@ public sealed partial class WorldSceneRenderer
                 continue;
             }
 
-            for (int i = 0; i < run.Colors.Length; i++)
+            for (int i = 0; i < run.Length; i++)
             {
                 if (dx + i >= 0 && dx + i < 640)
                 {

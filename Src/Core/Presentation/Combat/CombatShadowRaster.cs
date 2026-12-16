@@ -36,12 +36,12 @@ public static class CombatShadowRaster
             long origin = (long)x - quarter + run.Y / 4;
             long start = origin + run.X;
             // This branch drops a packet spanning both horizontal clip edges in438720.
-            if (!mirrored && start < clip.Left && start + run.Colors.Length > clip.RightExclusive)
+            if (!mirrored && start < clip.Left && start + run.Length > clip.RightExclusive)
             {
                 continue;
             }
 
-            for (int i = 0; i < run.Colors.Length; i++)
+            for (int i = 0; i < run.Length; i++)
             {
                 long column = mirrored ? origin + sprite.Width - run.X - i : start + i;
                 if (column >= clip.Left && column < clip.RightExclusive)

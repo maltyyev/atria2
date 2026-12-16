@@ -34,7 +34,8 @@ public static class CombatSpriteEffects
 
         foreach (SpriteRun run in sprite.Runs)
         {
-            if (run.Alpha.Length != 0 && mode != -2)
+            var alpha = run.Alpha;
+            if (alpha.Length != 0 && mode != -2)
             {
                 throw new NotSupportedException("Combat effect requires single-color sprite packets.");
             }
@@ -45,7 +46,8 @@ public static class CombatSpriteEffects
                 continue;
             }
 
-            for (int i = 0; i < run.Colors.Length; i++)
+            var colors = run.Colors;
+            for (int i = 0; i < colors.Length; i++)
             {
                 //43ace0 uses width-1; other mirrored sprite effects use width.
                 long column = mirrored ? (long)x + sprite.Width - (mode == -2 ? 1 : 0) - run.X - i : (long)x + run.X + i;
@@ -55,7 +57,7 @@ public static class CombatSpriteEffects
                 }
 
                 int at = (int)row * stride + (int)column;
-                ushort source = run.Colors[i], old = target[at];
+                ushort source = colors[i], old = target[at];
                 if (mode == 0)
                 {
                     target[at] = SpriteRaster.AverageComponents565(source, tint);
@@ -70,9 +72,9 @@ public static class CombatSpriteEffects
                     {
                         target[at] = source;
                     }
-                    else if (run.Alpha.Length != 0)
+                    else if (alpha.Length != 0)
                     {
-                        target[at] = SpriteRaster.Alpha565(source, old, run.Alpha[i]);
+                        target[at] = SpriteRaster.Alpha565(source, old, alpha[i]);
                     }
                     else
                     {
