@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Atria.Core.Game.Progression;
 using Atria.Core.Resources;
+using Atria.Core.Resources.Codecs;
 using Tests.Core.Localization;
 
 namespace Tests.Core.Resources;
@@ -12,6 +13,7 @@ public static class ResourceContractTests
 {
     public static string Run(string originalRoot, string musicRoot)
     {
+        CheckSpriteRuns();
         int archives = 0, members = 0, sounds = 0, bitmaps = 0, maps = 0, scenes = 0, variants = 0, infos = 0;
         foreach (string path in Directory.EnumerateFiles(originalRoot, "*.000"))
         {
@@ -315,6 +317,42 @@ public static class ResourceContractTests
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(26), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(28), bits);
         return bytes;
+    }
+
+    /// <summary>Decode two different frames and reject short pixel packets and invalid alpha.</summary>
+    private static void CheckSpriteRuns()
+    {
+        static byte[] Sprite(ushort alpha, bool truncate = false)
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            var header = new byte[80];
+            "JAMIE SYSTEM SPRITE TOOL"u8.CopyTo(header);
+            header[36] = 1;
+            writer.Write(header);
+            writer.Write((ushort)2);
+            writer.Write(0); // No rectangles or points.
+            void Frame(params ushort[] words)
+            {
+                writer.Write(new byte[6]); // Frame metadata.
+                writer.Write((ushort)2);
+                writer.Write((ushort)1);
+                writer.Write(words.Length * sizeof(ushort));
+                foreach (ushort word in words) writer.Write(word);
+            }
+            if (truncate) Frame(0, 2, 0x1234);
+            else Frame(0, 2, 0x1234, 0xabcd, 2, 4);
+            Frame(1, 1, 3, 1, 0x5678, alpha, 2, 4);
+            return stream.ToArray();
+        }
+
+        var frames = SpriteFile.Decode(Sprite(75)).Frames;
+        var first = frames[0].Runs.Single();
+        var second = frames[1].Runs.Single();
+        Check(first.X == 0 && first.Colors is [0x1234, 0xabcd] && first.Alpha.Length == 0, "Opaque sprite words.");
+        Check(second.X == 1 && second.Colors is [0x5678] && second.Alpha is [75], "Alpha frame owns its runs.");
+        Reject<InvalidDataException>(() => SpriteFile.Decode(Sprite(101)));
+        Reject<InvalidDataException>(() => SpriteFile.Decode(Sprite(75, truncate: true)));
     }
 
     private static void Check(bool condition, string message)

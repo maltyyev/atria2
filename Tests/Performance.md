@@ -483,6 +483,23 @@ Across the two fights, game-thread allocations fell from 174.15 to 118.04 MiB an
 
 Process CPU rose from 73.13% to 74.32% of one core, or 18.55 to 18.83 ms per fresh frame. The simulation made 61.40 million passes versus 58.00 million. With only two variable fights per build, these measurements do not establish a CPU or battery gain. Windows matched all 107 reference rows, 168 air cases and the audio tests. Portable core, architecture, mobile host, Swift frame and PCM checks passed. The Xbox host compiled.
 
+### Sprite decode experiment on Windows, December 16
+
+The EBAT916 roster loads six large character animations during setup. Time `CombatAnimationAssets.Load` for ROLAND, MIST, SWALLOW, BRAIUN, EMERALD and WARRIOR using the staged game archives. Compare a sequential loop with one background task decoding the odd indices while the caller decodes the even ones. Each decoder opens its own archives. The task writes references into predetermined slots, then the caller joins it. This excludes audio, actor binding and simulation.
+
+Run original, revised, revised and original in separate Release processes. After two warm-up pairs per process, alternate the order of sequential and parallel work in each of 12 pairs. The table reports medians of 24 loads of the whole party per mode, including garbage collection during decoding. Compare animation words, sprite colors and alpha by digest outside the timer.
+
+| Decoder | Extra workers | Elapsed ms | Process CPU ms | Allocated MB | Gen 0 collections |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build 26 | 0 | 185.20 | 187.50 | 86.00 | 13 |
+| Build 26 | 1 | 174.52 | 218.75 | 86.00 | 14 |
+| Reuse run list and copy opaque words | 0 | 150.71 | 148.44 | 71.57 | 11 |
+| Reuse run list and copy opaque words | 1 | 121.73 | 171.88 | 71.57 | 10 |
+
+With the revised decoder, the worker finished faster in 23 of 24 pairs. Median dispatch took 0.092 ms and the join took 2.43 ms, reaching 35.70 ms in the slowest case. It also cost about 16% more CPU time than sequential decoding. Keep sequential decoding on all platforms for now. The experiment uses warm files, does not model cancellation on suspension and cannot predict phone energy use.
+
+Compared the revised decoder to the original on both Windows and staged iOS SPR.000 archives. All 88 entries matched per archive, including 7,342 frames, their metadata, rectangles, points and 3,020,071 runs, of which 437,813 have alpha. The portable regression checks cover opaque words, isolated frame storage, interleaved alpha, truncated packets and alpha above 100.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

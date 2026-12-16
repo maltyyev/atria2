@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Atria.Core.Game.Progression;
 using Atria.Core.Resources;
 
@@ -37,6 +38,8 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
 
         int frameCount = reader.U16(), rectangleCount = reader.U16(), pointCount = reader.U16();
         var frames = new SpriteFrame[frameCount];
+        // Each frame owns its final array. Reuse the temporary list while decoding this file.
+        var runs = new List<SpriteRun>();
         for (int frame = 0; frame < frameCount; frame++)
         {
             ushort m0 = reader.U16(), m1 = reader.U16(), m2 = reader.U16();
@@ -60,7 +63,7 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
             }
 
             var stream = new CodecReader(reader.Take((int)streamSize));
-            var runs = new List<SpriteRun>();
+            runs.Clear();
             int x = 0, y = 0;
             bool ended = false;
             while (stream.Remaining != 0)
@@ -99,11 +102,17 @@ public sealed record SpriteFile(bool PerPixelAlpha, SpriteFrame[] Frames)
                 {
                     var colors = new ushort[count];
                     var alpha = alphaFormat == 1 && op == 3 ? new ushort[count] : [];
-                    for (int i = 0; i < count; i++)
+                    // Opaque runs store contiguous little-endian words. Alpha runs interleave two words.
+                    if (alpha.Length == 0 && BitConverter.IsLittleEndian)
                     {
-                        colors[i] = stream.U16();
-                        if (alpha.Length != 0)
+                        stream.Take(count * sizeof(ushort)).CopyTo(MemoryMarshal.AsBytes(colors.AsSpan()));
+                    }
+                    else
+                    {
+                        for (int i = 0; i < count; i++)
                         {
+                            colors[i] = stream.U16();
+                            if (alpha.Length == 0) continue;
                             alpha[i] = stream.U16();
                             if (alpha[i] > 100)
                             {
