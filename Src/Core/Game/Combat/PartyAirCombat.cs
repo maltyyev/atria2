@@ -42,7 +42,7 @@ internal static class PartyAirCombat
                         flags = info.Attacks[i].ResultFlags;
                     }
                 }
-                if (selected >= 0 && CanReachInJump(image, target, selected, now, opportunityInterval))
+                if (selected >= 0 && image.Animation!.JumpForecast.CanReach(a, target, selected, now, opportunityInterval))
                 {
                     CombatSemanticControl.AirAttack(image, now);
                 }
@@ -83,59 +83,6 @@ internal static class PartyAirCombat
         image.Animation!.BeginMotion((int)CombatMotionKind.Idle, now);
         a.ActionFlags = (int)CombatActionFlags.Ready;
         return CombatJumpRuntime.Begin(a, info, image.Animation, now);
-    }
-
-    private static bool CanReachInJump(CombatActorImage image, CombatActorImage target, int attackIndex, uint now, uint opportunityInterval)
-    {
-        var a = image.State;
-        var binding = image.Binding!;
-        var (preview, cursor) = image.Animation!.GetJumpPreview();
-        // Copy the live inputs on every pass. BindJumpSequence and BeginVariation reset both animation tracks.
-        preview.Active = a.Active;
-        preview.Health = a.Health;
-        preview.Team = a.Team;
-        preview.Facing = a.Facing;
-        preview.AnchorX = a.AnchorX;
-        preview.AnchorY = a.AnchorY;
-        preview.SpriteX = a.SpriteX;
-        preview.SpriteY = a.SpriteY;
-        preview.Depth = a.Depth;
-        preview.JumpStage = a.JumpStage;
-        preview.JumpOriginMotion = a.JumpOriginMotion;
-        preview.JumpSequenceIndex = a.JumpSequenceIndex;
-        preview.JumpX = a.JumpX;
-        preview.JumpY = a.JumpY;
-        preview.JumpRiseTicks = a.JumpRiseTicks;
-        preview.HorizontalVelocity = a.HorizontalVelocity;
-        preview.VerticalVelocity = a.VerticalVelocity;
-        preview.MovementInterval = a.MovementInterval;
-        preview.MovementDeadline = a.MovementDeadline;
-        preview.JumpFrameInterval = a.JumpFrameInterval;
-        preview.JumpAnimationDeadline = a.JumpAnimationDeadline;
-        preview.Haste = a.Haste;
-        preview.Slow = a.Slow;
-        cursor.BindJumpSequence(a.JumpSequenceIndex, false);
-        preview.JumpFrameIndex = a.JumpFrameIndex;
-        cursor.BeginVariation(attackIndex, now);
-        const int MaximumJumpForecastSteps = 128;
-        for (int step = 0; step < MaximumJumpForecastSteps && preview.JumpStage != 0; step++)
-        {
-            cursor.RebindFromFrameCounter();
-            CombatSpriteProjection.Update(preview, binding.Info.Type, cursor.CurrentFrame, cursor.CurrentSprite);
-            CombatJumpRuntime.Step(preview, binding.Info, cursor, now);
-            CombatHitEligibility.RebuildRectangles(preview, cursor.CurrentSprite);
-            if (cursor.CurrentFrame.Damage > 0 && CombatHitEligibility.CanHit(0, 1, preview, binding.Info.Type,
-                cursor.CurrentFrame, target.State, target.Animation!.CurrentFrame, testHitLatch: false))
-            {
-                return true;
-            }
-            if (preview.Motion != (int)CombatMotionKind.Attack)
-            {
-                return false;
-            }
-            now += Math.Max(1, opportunityInterval);
-        }
-        return false;
     }
 
     private static bool CanReach(CombatActorImage image, CombatActorImage target, int attackIndex)

@@ -89,14 +89,13 @@ public static class PartyAirCombatTests
                             bool reachable = false;
                             for (uint now = 10 + cadence; now <= 4000; now += cadence)
                             {
-                                if (!checkedForecast && a.JumpStage is 16 or 17 && a.Motion == (int)CombatMotionKind.Idle
-                                    && a.Depth - a.SpriteY - ally.Animation.CurrentSprite.Height >= 16
-                                    && (a.ActionFlags & (int)CombatActionFlags.CanChain) != 0
-                                    && info.Attacks.Skip(info.FirstVariation).Take(info.VariationEnd - info.FirstVariation)
-                                        .Any(attack => attack.RequiredFlags == a.ActionFlags))
+                                if (!checkedForecast && a.JumpStage is 16 or 17 && a.Motion == (int)CombatMotionKind.Idle)
                                 {
-                                    CheckRepeatedForecast(ally, enemy, now, cadence);
-                                    checkedForecast = true;
+                                    for (int i = info.FirstVariation; i < info.VariationEnd && !checkedForecast; i++)
+                                    {
+                                        if (info.Attacks[i].RequiredFlags == a.ActionFlags)
+                                            checkedForecast = CheckRepeatedForecast(ally, enemy, i, now, cadence);
+                                    }
                                 }
                                 PartyAirCombat.TryAct(ally, enemy, now, cadence);
                                 ally.Animation.RebindFromFrameCounter();
@@ -128,19 +127,30 @@ public static class PartyAirCombatTests
         return $"Air combat PASS: {hits} actual flying-target hitbox scenarios; {jumps} jumps, {upwardMoves} upward moves, both facings, forms1/5, all playable allies,10/20/33ms opportunities.";
     }
 
-    /// Remove the target's hurtbox for repeated misses, then let the same jump continue against the real target.
-    private static void CheckRepeatedForecast(CombatActorImage ally, CombatActorImage enemy, uint now, uint cadence)
+    /// <summary>Check both answer changes inside a single tick and reuse the same forecast without allocations.</summary>
+    private static bool CheckRepeatedForecast(CombatActorImage ally, CombatActorImage enemy, int attack, uint now, uint cadence)
     {
+        var forecast = ally.Animation!.JumpForecast;
+        bool Reaches() => forecast.CanReach(ally.State, enemy, attack, now, cadence);
+        if (!Reaches()) return false;
         short right = enemy.State.HurtRight;
         enemy.State.HurtRight = enemy.State.HurtLeft;
-        PartyAirCombat.TryAct(ally, enemy, now, cadence);
+        Check(!Reaches(), "stale hit after losing the target hurtbox");
+        Check(!Reaches(), "unexpected hit on repeat");
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 128; i++)
-            PartyAirCombat.TryAct(ally, enemy, now, cadence);
+            Check(!Reaches(), "unexpected hit on repeat");
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         enemy.State.HurtRight = right;
         Check(allocated == 0, $"repeated jump forecasts allocated {allocated} bytes");
+        Check(Reaches(), "stale miss after restoring the target hurtbox");
+        int x = ally.State.AnchorX;
+        ally.State.AnchorX += 10000;
+        Check(!Reaches(), "stale hit after the attacker moved");
+        ally.State.AnchorX = x;
+        Check(Reaches(), "stale miss after the attacker returned");
         Check(ally.State.Motion == (int)CombatMotionKind.Idle, "forecast changed the live motion on a miss");
+        return true;
     }
 
     private static void Project(CombatActorImage image)

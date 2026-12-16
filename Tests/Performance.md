@@ -395,6 +395,33 @@ Repeat the same 75-second encounter with sound enabled. This is the first phone 
 
 On Windows the 48-pass and 540-pass fixed-clock replays still matched their original digests with these probes enabled. Of 131,648 and 1,479,207 sampled automatic decisions, respectively, the ally target and air stage accounted for 10,350 of 22,754 microseconds and 93,990 of 205,546 microseconds. Only three and zero new normal target selections were sampled. This is too few to estimate the cost of a single selection. The two timings include clock reads and cover the whole air stage, including misses and early exits.
 
+### Build 24 on iPhone 16, December 16
+
+One 75.012 s run produced 2,967 logical frames (39.55/s) and 2,110 fresh frames over 75.032 renderer seconds (28.12/s). Process CPU reached 74.16% of one core, 26.37 ms per fresh frame. The game thread allocated 88.02 MiB with 14 generation-zero collections, down from 378.20 MiB and 87 collections in build 23. Two game intervals reached 50 ms. None of the 175 HP-loss intervals did. The renderer recorded 103 long intervals and skipped 839 sequences.
+
+| Window length, s | Fresh frames/s | Callback gaps over 50 ms | Longest fresh interval, ms | Effects queue busy, s | Longest queue delay, ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10.060 | 36.38 | 3 | 498 | 4.00 | 946 |
+| 10.000 | 28.90 | 13 | 411 | 5.82 | 434 |
+| 10.000 | 22.50 | 24 | 717 | 8.20 | 1536 |
+| 10.015 | 32.65 | 7 | 652 | 5.94 | 1498 |
+| 10.595 | 30.39 | 6 | 693 | 6.77 | 784 |
+| 10.002 | 18.10 | 22 | 577 | 8.37 | 1346 |
+| 10.000 | 25.00 | 16 | 838 | 7.60 | 492 |
+| 4.360 | 34.40 | 2 | 96 | 1.33 | 189 |
+
+The 93 long gaps between callbacks covered 22.924 s and 823 skipped sequences. The effects queue reported 22.546 s of work in these intervals, equivalent to 98.35% of gap time, versus 48.88% elsewhere. These counters include the preceding draw. Eighty-three gaps had busy times above 90% of gap length. The longest gap spanned 33 logical frames with 18 play requests and two decodes. The peak queue delay occurred in the third window, with a second surge in the sixth. The delay fell again in the last two windows.
+
+The 1,524,793 sampled decisions took 68,289 microseconds in total. The longest sampled decision took 35 microseconds. Spell checks took 25,242 microseconds and the air stage 23,042. The probes cover a sample, so a rare long decision could escape detection.
+
+Data for this run include [checkpoints](Ios/iPhone16.benchmark24.csv), [renderer windows](Ios/iPhone16.build24.csv), [stage totals and peaks](Ios/iPhone16.frames24.csv), [main thread and effect counters](Ios/iPhone16.gaps24.csv) and [combat counters](Ios/iPhone16.combat24.csv).
+
+### Identical airborne forecasts
+
+When a hero waits for an attack to connect, the game can simulate up to 128 future steps repeatedly in one millisecond. In the Windows EBAT916 probe, 201,386 of 206,432 forecasts at 48 passes and 2,401,145 of 2,406,395 at 540 passes repeated the previous inputs for that actor. Each animation binding now remembers just its last query and result. The key includes time, cadence, attack, motion, coordinates, statuses and target hit eligibility. Restoring a hurtbox and moving the attacker within the same tick both invalidate the result in the party test.
+
+The sampled air stage dropped from 10,350 to 2,856 microseconds and from 93,990 to 27,743 microseconds in the two fixed-clock runs. The frame and actor digests, random call counts and first damage time (2,925 ms) matched. These timings are from Windows with silent test audio.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
