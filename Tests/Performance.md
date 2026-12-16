@@ -506,6 +506,26 @@ The build includes the revised sprite decoder. The iOS host still samples connec
 
 Diagnostic windows split effect command time into PCM loading (`fxLoadUs`), play requests (`fxPlayUs`), stop and release (`fxStopUs`), with volume changes making up the remainder of `fxBusyUs`. An operation crossing a display sample boundary contributes time to both intervals. The clock excludes completion callbacks and time waiting in the queue. Compare `fxScheduleUs` and `fxLate` with these durations in the same windows.
 
+### Build 27 on iPhone 16, December 16
+
+Both fixed-clock EBAT916 replays on Windows matched build 25, including the same first damage, random calls, frame and actor digests. Thread allocations were 62,635,384 and 66,743,464 bytes for the 48 and 540 pass cases.
+
+After the first fight, six full idle windows without a Metal submission used 2.306 CPU seconds in 60.000 seconds with 3,606 display polls. At 3.84% of one core versus 3.81% in build 26, skipping empty controller slots made no measurable improvement in this sample.
+
+| Run | Fresh frames/s | Skipped | Intervals over 50 ms | Worst ms | CPU, one core | CPU ms/fresh frame | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 39.50 | 0 | 0 | 34.78 | 76.60% | 19.39 | 361.13 |
+| Repeat | 39.38 | 0 | 0 | 49.95 | 72.52% | 18.42 | 423.89 |
+
+The two runs produced 5,908 fresh frames at 39.44 frames/s and 74.56% CPU, compared with 39.47 and 74.32% for build 26. The CPU difference is smaller than the spread between runs. All display windows recorded thermal state 0. In the second fight a single simulation interval with HP loss took 54 ms and overlapped a collection. Sound work in that group peaked at 1 ms. The longest display interval in the same fight was 49.95 ms.
+
+| Run | PCM load ms | Play ms | Stop/release ms | Submissions over 50 ms | Max submission delay ms | Idle nodes after fight |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 9.80 | 1,435.97 | 120.35 | 39 / 1,253 | 271.69 | 22 |
+| Repeat | 14.30 | 2,098.36 | 180.35 | 73 / 1,222 | 266.55 | 23 |
+
+Both fights ended with zero registered voices and buffers. The second fight started in the same process with 22 reusable nodes. Play commands still took 91.5% of measured queue time, including 676.81 ms during seconds 50–60. Pool growth alone cannot explain this pattern. Separate connection, engine start, buffer scheduling and player start costs before changing playback behavior. These are command timings. Measuring when the sound becomes audible requires a separate test.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
