@@ -614,6 +614,8 @@ With combat seeds 1, 7, 42, 123 and 903, eight passes per awake millisecond and 
 
 A second set of five replays repeated the same comparison with scripted directions, jumps and attacks. The simulated input woke the host on both press and release. An initial mismatch in the manual movement timer exposed a step update that runs even when the player stands still. Including its deadline restored all five digests, with 488,813 passes compared with 556,033.
 
+In three paired Windows runs of EBAT916 at 160 passes per awake millisecond, the harness used 19.125, 19.234 and 19.703 CPU seconds with only the post-render wait. Enabling the additional wait took 17.750, 17.313 and 17.563 CPU seconds. Median process CPU time fell 8.69%. The order was baseline/candidate, candidate/baseline, baseline/candidate. The harness simulates mobile waits by advancing the clock and hashes each frame. The live Windows host still polls. Device CPU and battery use require separate measurements.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
