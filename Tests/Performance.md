@@ -876,7 +876,56 @@ The run concurrent with compilation produced 5,606 frames in 75.011 seconds.
 The repeat produced 5,985 in 75.006 seconds (79.79/s). Both recorded one
 opportunity per frame and returned to the menu, where the toggle restored A.
 A separate schedule check covered 6,000 deadlines, a paused redraw, recovery
-from a stall and preservation of a custom period. Phone measurements are pending.
+from a stall and preservation of a custom period.
+
+### iPhone 16, build 33, five consecutive B trials
+
+The device recorded one session, five complete EBAT916 battles with seed 123,
+six allies and nine enemies, and a 12,500 µs target interval throughout. Each
+battle ran for one round. The player judged the tempo and animations close to A.
+
+| Trial | Logical frames | Logical FPS | Fresh FPS | CPU, one core | Longest fresh interval, ms |
+|---|---:|---:|---:|---:|---:|
+| 1 | 6,001 | 80.01 | 60.02 | 42.87% | 33.53 |
+| 2 | 5,996 | 79.94 | 59.95 | 42.89% | 49.21 |
+| 3 | 6,001 | 80.01 | 60.00 | 42.80% | 33.51 |
+| 4 | 5,996 | 79.94 | 60.00 | 42.88% | 66.34 |
+| 5 | 6,001 | 80.01 | 60.05 | 42.73% | 33.18 |
+
+| Five trials per variant | 32 A | 32 B | 33 B |
+|---|---:|---:|---:|
+| Logical frames/s | 39.44 | 37.98 | 79.98 |
+| Fresh frames submitted to Metal/s | 39.43 | 37.94 | 60.00 |
+| Process CPU, one core | 61.14% | 27.02% | 42.83% |
+| CPU ms per fresh frame | 15.51 | 7.12 | 7.14 |
+| Highest window p99, ms | 34.35 | 35.33 | 17.71 |
+| Fresh intervals over 50 ms | 2 | 9 | 1 |
+| Logical intervals over 50 ms with HP loss | 0 | 3 | 0 |
+| Game thread allocations, MiB/s | 0.548 | 0.534 | 0.555 |
+| Effect buffers taking over 50 ms to submit | 228/6,271 | 160/4,400 | 319/5,800 |
+
+Build 33 ran 29,995 passes for 29,995 logical frames in 375.027 active seconds.
+The 40 display windows cover 374.446 seconds, 160.387 CPU seconds and 22,468
+fresh submissions. Window boundaries exclude some frames. The renderer observed
+7,470 skipped sequence numbers, or 24.95% of observed sequence advances. With
+60.08 callbacks/s the latest-frame policy drops intermediate images even when
+the display cadence is steady. Fresh submissions measure application output.
+Physical scanout and battery use were not measured.
+
+The only fresh interval above 50 ms occurred in the first window of trial 4.
+That battle also had a 63 ms logical interval without HP loss and with a GC.
+The counters cannot tie them to the same instant or establish causality.
+The longest logical interval with HP loss was 26 ms. Peak RSS reached 304.70
+MiB in the first battle and 346.98 MiB for the session. RSS is a cumulative
+high-water mark. Thermal state stayed at 0. The fraction of late audio buffer
+submissions rose from 3.64% to 5.50%. These timings stop at buffer submission.
+
+Relative to 32 A, process CPU fell 29.9% and fresh FPS rose 52.2%. Compared with
+32 B, CPU increased 58.5% as fresh FPS rose 58.1%. Keep 33 B as the reference
+for separating simulation from rendering. First check which frame updates mutate
+combat state. Skip only redundant drawing and copying, retaining event order
+and validating the same state, inputs and random sequence against 33 B.
+The perceived tempo alone cannot establish equivalent combat mechanics.
 
 ## Optimization plan
 
