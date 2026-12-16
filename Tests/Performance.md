@@ -500,6 +500,12 @@ With the revised decoder, the worker finished faster in 23 of 24 pairs. Median d
 
 Compared the revised decoder to the original on both Windows and staged iOS SPR.000 archives. All 88 entries matched per archive, including 7,342 frames, their metadata, rectangles, points and 3,020,071 runs, of which 437,813 have alpha. The portable regression checks cover opaque words, isolated frame storage, interleaved alpha, truncated packets and alpha above 100.
 
+### Build 27, effect queue timing and controller input
+
+The build includes the revised sprite decoder. The iOS host still samples connected gamepads on every display callback and sends one disconnected sample when a controller leaves. An empty slot skips the call into managed code. An isolated Swift check replayed 3,607 polls without devices, then connected two simulated controllers and exercised a held A button, release, disconnect and reconnect. The empty-slot case skipped all 14,428 calls. Check physical controller behavior separately.
+
+Diagnostic windows split effect command time into PCM loading (`fxLoadUs`), play requests (`fxPlayUs`), stop and release (`fxStopUs`), with volume changes making up the remainder of `fxBusyUs`. An operation crossing a display sample boundary contributes time to both intervals. The clock excludes completion callbacks and time waiting in the queue. Compare `fxScheduleUs` and `fxLate` with these durations in the same windows.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

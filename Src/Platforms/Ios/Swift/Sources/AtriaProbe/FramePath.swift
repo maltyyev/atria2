@@ -3,6 +3,7 @@
 struct EffectActivity {
     var plays = 0, loads = 0, commands = 0
     var busy = 0.0, maxDelay = 0.0
+    var loading = 0.0, playing = 0.0, stopping = 0.0
     var scheduled = 0, late = 0
     var maxSchedule = 0.0
 
@@ -11,6 +12,9 @@ struct EffectActivity {
         loads += sample.loads
         commands += sample.commands
         busy += sample.busy
+        loading += sample.loading
+        playing += sample.playing
+        stopping += sample.stopping
         maxDelay = max(maxDelay, sample.maxDelay)
         scheduled += sample.scheduled
         late += sample.late
@@ -21,11 +25,13 @@ struct EffectActivity {
 /// Split a running operation at the sample boundary. Queue delay is measured once at its start.
 struct EffectClock {
     private var started: Double?
+    private var command: Int32?
     private var playQueued: Double?
     private var sample = EffectActivity()
 
     mutating func begin(at time: Double, queued: Double, command: Int32?) {
         started = time
+        self.command = command
         playQueued = command == 0 ? queued : nil
         sample.commands += 1
         if command == nil { sample.loads += 1 }
@@ -42,17 +48,28 @@ struct EffectClock {
         sample.maxSchedule = max(sample.maxSchedule, delay)
     }
 
+    /// Charge only the section inside this display interval, including an operation still in flight.
+    private mutating func account(until time: Double) {
+        guard let start = started else { return }
+        let elapsed = max(0, time - start)
+        sample.busy += elapsed
+        switch command {
+        case nil: sample.loading += elapsed
+        case 0: sample.playing += elapsed
+        case 1, 4: sample.stopping += elapsed
+        default: break
+        }
+        started = time
+    }
+
     mutating func end(at time: Double) {
-        if let started { sample.busy += max(0, time - started) }
+        account(until: time)
         started = nil
         playQueued = nil
     }
 
     mutating func take(at time: Double) -> EffectActivity {
-        if let start = started {
-            sample.busy += max(0, time - start)
-            started = time
-        }
+        account(until: time)
         defer { sample = EffectActivity() }
         return sample
     }
@@ -95,6 +112,7 @@ struct MainLoopInterval {
             + " fxCommands=\(effects.commands) fxPlays=\(effects.plays) fxLoads=\(effects.loads)"
             + " fxBusyUs=\(us(effects.busy)) fxMaxDelayUs=\(us(effects.maxDelay))"
             + " fxScheduled=\(effects.scheduled) fxLate=\(effects.late) fxScheduleUs=\(us(effects.maxSchedule))"
+            + " fxLoadUs=\(us(effects.loading)) fxPlayUs=\(us(effects.playing)) fxStopUs=\(us(effects.stopping))"
     }
 }
 

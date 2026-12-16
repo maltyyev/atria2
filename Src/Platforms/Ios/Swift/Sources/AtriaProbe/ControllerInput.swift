@@ -1,7 +1,7 @@
 import Foundation
 import GameController
 
-/// Shared button bits match the managed gamepad contract for physical and touch controls.
+/// Button bits for the physical gamepad contract.
 enum PadButton {
     static let up: UInt16 = 0x0001
     static let down: UInt16 = 0x0002
@@ -49,8 +49,8 @@ struct PhysicalPadSample {
         }
     }
 
-    /// Returns a complete sample while preserving the slot's disconnect transition.
-    func sample(_ slot: Int) -> PhysicalPadSample {
+    /// Send one disconnect edge per removed controller. Empty slots have nothing to publish.
+    func sample(_ slot: Int) -> PhysicalPadSample? {
         if rosterNeedsRefresh {
             rosterNeedsRefresh = false
             refreshRoster()
@@ -60,7 +60,8 @@ struct PhysicalPadSample {
             rosterNeedsRefresh = true
             return disconnected(slot)
         }
-        guard let pad = slotControllers[slot]?.extendedGamepad else { return disconnected(slot) }
+        guard let controller = slotControllers[slot] else { return nil }
+        guard let pad = controller.extendedGamepad else { return disconnected(slot) }
         var buttons: UInt16 = 0
         if pad.dpad.up.isPressed { buttons |= PadButton.up }
         if pad.dpad.down.isPressed { buttons |= PadButton.down }

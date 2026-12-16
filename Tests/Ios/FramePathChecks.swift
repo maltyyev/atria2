@@ -22,6 +22,15 @@
         effects.end(at: 0.079)
         let delay = effects.take(at: 0.080)
         precondition(delay.plays == 2 && delay.scheduled == 1 && delay.late == 1)
+        effects.begin(at: 0.081, queued: 0.080, command: 1)
+        precondition(abs(effects.take(at: 0.092).stopping - 0.011) < 1e-9)
+        effects.end(at: 0.095)
+        effects.begin(at: 0.096, queued: 0.095, command: 4)
+        effects.end(at: 0.100)
+        effects.begin(at: 0.101, queued: 0.100, command: 2)
+        effects.end(at: 0.102)
+        let stops = effects.take(at: 0.103)
+        precondition(abs(stops.stopping - 0.007) < 1e-9 && abs(stops.busy - 0.008) < 1e-9)
         var paths = FramePaths()
         paths.observe(FramePath(input: 0.001), gap: 0.015, previous: 12, sequence: 12, completedInterval: nil)
         paths.observe(FramePath(missedDrawables: 1, copy: 0.002), gap: 0.014,
@@ -49,6 +58,7 @@
         let counters = "turns=3 wakes=2 sleepUs=45000 maxSleepUs=35000 mainCpuUs=6000 layouts=1 layoutUs=2000"
             + " fxCommands=2 fxPlays=1 fxLoads=1 fxBusyUs=10000 fxMaxDelayUs=2000"
             + " fxScheduled=1 fxLate=0 fxScheduleUs=10000"
+            + " fxLoadUs=1000 fxPlayUs=9000 fxStopUs=0"
         precondition(report[2] == "FrameLoop " + counters)
         precondition(report[3] == "FrameGap from=12 to=16 gapUs=60000 " + counters)
         paths.observe(FramePath(), gap: 0.130, previous: 17, sequence: 21, completedInterval: 0.130)

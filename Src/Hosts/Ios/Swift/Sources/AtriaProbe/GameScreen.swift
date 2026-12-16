@@ -227,7 +227,7 @@ struct GameScreen: UIViewControllerRepresentable {
     private func sendInput() {
         guard active else { return }
         for slot in 0..<4 {
-            let pad = controllerInput.sample(slot)
+            guard let pad = controllerInput.sample(slot) else { continue }
             atria_pad(pad.slot, pad.connected, pad.buttons, pad.leftTrigger, pad.rightTrigger,
                 pad.lx, pad.ly, pad.rx, pad.ry)
         }
