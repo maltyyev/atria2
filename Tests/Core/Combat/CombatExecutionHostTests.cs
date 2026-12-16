@@ -27,11 +27,11 @@ public static class CombatExecutionHostTests
     {
         var items = ItemCatalog.Parse(File.ReadAllBytes(Path.Combine(root, "ATITEM.DAT")));
         var state = InitialGameState.Create(items, LegacyTextTables.ParseMessages(File.ReadAllBytes(Path.Combine(root, "TEXTmsg.dat"))));
-        var random = new LegacyRandom(1);
+        var encounter = new LegacyRandom(1);
         var held = new HashSet<byte>();
         uint now = 1000;
         int clockReads = 0;
-        using var entry = new CombatEntryPreparation(root, new(FixedEncounterKind.Scripted, 2), random, () => 123, now, _ => new Voice(), _ =>
+        using var entry = new CombatEntryPreparation(root, new(FixedEncounterKind.Scripted, 2), encounter, () => 123, now, _ => new Voice(), _ =>
         {
         });
         var selection = new CombatPartySelection(state, 1);
@@ -40,6 +40,12 @@ public static class CombatExecutionHostTests
         });
         selection.Commit(state);
         entry.BindSelectedParty(selection, 0, now);
+        var prepared = encounter.CaptureRuntime();
+        var previousAttempt = entry.CreateBattleRandom(456);
+        previousAttempt.Next();
+        var random = entry.CreateBattleRandom(456);
+        Check(random.State == 456 && random.Calls == 0 && previousAttempt.Calls == 1,
+            "A fixed-seed replay must have its own generator, independent of earlier attempts.");
         var transport = new Transport();
         var input = new CombatScanInput(held.Contains);
         var bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
@@ -103,6 +109,7 @@ public static class CombatExecutionHostTests
         Check(retained.Ui.Schedule.Period == 205 && retained.Execution.VisualDetail == 3, "A later battle receives retained E/R speed and Q/W detail rather than reinitializing application defaults.");
         CheckWaitBudget(retained);
         CheckStatusDeadlines(retained, ref now);
+        Check(encounter.CaptureRuntime() == prepared, "The battle changed the encounter generator.");
         return new(snapshot, transport.Pixels, random.State, random.Calls, transport.Presents);
         void CopyExtra()
         {

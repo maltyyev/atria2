@@ -127,6 +127,14 @@ public sealed class CombatEntryPreparation : IDisposable
         selected = true;
     }
 
+    /// <summary>Start a fresh attempt after the encounter has fixed the roster and ranks. Replays supply a seed.</summary>
+    internal LegacyRandom CreateBattleRandom(uint? seed = null)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (!PartyBound) throw new InvalidOperationException("Bind the party before starting combat.");
+        return new LegacyRandom(seed ?? (uint)Random.Shared.Next());
+    }
+
     public void Dispose()
     {
         if (disposed)

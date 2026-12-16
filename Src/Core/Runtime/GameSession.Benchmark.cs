@@ -81,8 +81,8 @@ public sealed partial class GameSession
         var selection = new CombatPartySelection(party, 1);
         selection.ApplyInput(static (_, action) => action == CombatSelectionInput.Finish, static _ => { });
         selection.Commit(party);
-        var rng = new LegacyRandom(123);
-        using var entry = new CombatEntryPreparation(root, new(FixedEncounterKind.Forced, 916), rng,
+        var encounter = new LegacyRandom(123);
+        using var entry = new CombatEntryPreparation(root, new(FixedEncounterKind.Forced, 916), encounter,
             static () => 123, gate.Clock.Milliseconds, audio.LoadEffect,
             bytes => exclusiveSound.PlayWave(bytes, CurrentEffectsVolume));
         entry.BindSelectedParty(selection, 6, gate.Clock.Milliseconds);
@@ -99,7 +99,9 @@ public sealed partial class GameSession
         battleArtwork = entry.Assets.Artwork;
         using var transport = new NativeCombatPresentationHost(window, host, 1,
             () => music.Update(entry.MusicTrack), CheckLifetime);
-        var combat = new CombatExecutionHost(root, entry, party, rng, defaultBindings,
+        // Build 28 started combat at this state after ten setup rolls for EBAT916.
+        var battle = entry.CreateBattleRandom(1_839_214_261);
+        var combat = new CombatExecutionHost(root, entry, party, battle, defaultBindings,
             new CombatScanInput(static _ => false), () => CurrentEffectsVolume, transport,
             () => gate.Clock.Milliseconds, gate.Clock.Milliseconds);
         combat.Execution.Controller.SetAutomation(true);
@@ -124,7 +126,7 @@ public sealed partial class GameSession
             benchmarkClock.Stop();
         }
         combat.Execution.Timings.Report();
-        Console.WriteLine($"Benchmark roundEnd frames={combat.Coordinator.FrameSerial} randomCalls={rng.Calls}.");
+        Console.WriteLine($"Benchmark roundEnd frames={combat.Coordinator.FrameSerial} randomCalls={battle.Calls} setupCalls={encounter.Calls}.");
         if (combat.Coordinator.FrameSerial < 2)
             throw new InvalidDataException("Benchmark encounter ended before combat started.");
     }

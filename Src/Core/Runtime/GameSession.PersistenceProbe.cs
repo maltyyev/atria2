@@ -3,6 +3,7 @@ using Atria.Core.Contracts.Audio;
 using Atria.Core.Contracts.Presentation;
 using Atria.Core.Contracts.Window;
 using Atria.Core.Game;
+using Atria.Core.Game.Combat;
 using Atria.Core.Game.Dialogue;
 using Atria.Core.Game.Interiors;
 using Atria.Core.Game.Menu;
@@ -217,8 +218,16 @@ public sealed partial class GameSession
             s.state.BattleVariant = 0;
             s.state.EndingResetFlag = 1;
             s.nextBattleSeed = 42;
-            Roundtrip("Queued battle");
+            Roundtrip(AutosaveReason.BeforeBattle);
             Check(s.nextBattleSeed == 42 && s.state.EndingResetFlag == 1, "queued battle and seed retained");
+            VerifyBattleRetries("SBATTL02");
+            // Region 8 forces the random fallback. Seed 1 resolves to R4N02.
+            s.state.BattleVariant = (int)FixedEncounterKind.RandomField;
+            s.state.Globals[71] = 8;
+            s.state.Globals[72] = 0;
+            s.nextBattleSeed = 1;
+            Roundtrip(AutosaveReason.BeforeBattle);
+            VerifyBattleRetries("R4N02");
             s.state.EndingResetFlag = 0;
             s.nextBattleSeed = null;
             // Quest acceptance and repeated completion do not enqueue checkpoints.
@@ -261,6 +270,38 @@ public sealed partial class GameSession
             s.DisposeProgression();
             s.DisposeInputRouter();
             s.StopAudio();
+        }
+
+        // Compare all enemy slots at the same clock, including pending waves, across disk reloads.
+        void VerifyBattleRetries(string resource)
+        {
+            int slot = s.PersistenceStore.InspectLibrary(false).First(r => r.Automatic).Index;
+            var attempts = new HashSet<uint>();
+            byte[]? expected = null;
+            int[]? types = null;
+            for (int i = 0; i < 3; i++)
+            {
+                if (i > 0) s.LoadSessionSlot(slot);
+                var exploration = s.random.CaptureRuntime();
+                using var entry = s.PrepareEncounter(s.nextBattleSeed!.Value, 1000);
+                var selection = new CombatPartySelection(s.state, 1);
+                bool toggle = selection.Selected[selection.Leaders[0]] == 0;
+                selection.ApplyInput((_, key) => key == CombatSelectionInput.Finish || (toggle && key == CombatSelectionInput.Toggle), _ => { });
+                entry.BindSelectedParty(selection, 6, 1000);
+                var enemies = entry.Runtime.Actors.Take(entry.Runtime.Scene.PartyStartIndex).ToArray();
+                var roster = enemies.Select(a => a.Binding?.Info.Type ?? -1).ToArray();
+                var records = enemies.SelectMany(a => CombatActorCodec.Encode(a.State)).ToArray();
+                types ??= roster;
+                expected ??= records;
+                Check(entry.Request.ResourceName == resource && types.Any(t => t >= 0) && types.SequenceEqual(roster)
+                    && expected.SequenceEqual(records), "reload changed enemy types, order or attributes");
+                var battle = entry.CreateBattleRandom();
+                attempts.Add(battle.State);
+                for (int roll = 0; roll < 100; roll++) battle.Next();
+                Check(s.random.CaptureRuntime() == exploration, "combat changed the exploration generator");
+            }
+            Check(attempts.Count > 1, "loading a pre-battle save replayed the same combat seed");
+            Console.WriteLine($"Battle retries {resource}: {attempts.Count} seeds, identical enemy records.");
         }
     }
 

@@ -588,6 +588,14 @@ Times measure how long the actor occupied each motion state, including holds dur
 
 The old and new assemblies produced identical Roland summaries, RNG counts and frame/state digests at 630, 950 and 980 passes per awake ms. Both reproduced the 11.2 s opening delay at 950. On the phone, the number of decisions can change with throughput even when the code makes the same choice for the same input. Record per-actor motion and first attack timing in future cadence experiments before changing how often the simulation can run.
 
+### Independent encounter and attempt seeds
+
+The pre-battle snapshot still stores `NextBattleSeed`. A local generator resolves the encounter, music and enemy attributes. Once the party is bound, each campaign attempt starts its own random stream. Neither stream advances the exploration generator. Older snapshots keep their existing format.
+
+The Windows `--autosave-session` check loaded each of two isolated pre-battle saves three times. SBATTL02 and the random fallback R4N02 kept identical ordered enemy types and complete encoded actor records at a fixed clock. Each group of three attempts had three different starting states.
+
+EBAT916 uses encounter seed 123 and combat seed 1,839,214,261, the state at the start of combat in build 28. The diagnostic log splits the ten setup draws from the combat count. At 48 and 540 passes per awake millisecond the fixed-clock replays matched the previous 3,000-frame digests, pass counts, first damage and total random draws.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

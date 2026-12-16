@@ -3,6 +3,7 @@ using Atria.Core.Contracts.Presentation;
 using Atria.Core.Contracts.Window;
 using Atria.Core.Game;
 using Atria.Core.Game.Combat;
+using Atria.Core.Game.Exploration;
 using Atria.Core.Game.Progression;
 using Atria.Core.Game.State;
 using Atria.Core.Persistence;
@@ -61,23 +62,7 @@ public sealed partial class GameSession
             host.Present();
             presents++;
             uint entered = gate.Clock.Milliseconds;
-            using CombatEntryPreparation entry = state.BattleVariant == 2 ? CombatEntryPreparation.PrepareRandom(
-                root,
-                CombatRandomEncounterInputs.FromGlobals(state.Globals, state.PendingBattle),
-                random,
-                () => encounterSeed,
-                entered,
-                audio.LoadEffect,
-                bytes => exclusiveSound.PlayWave(bytes, CurrentEffectsVolume), state.HeroCatalog
-            ) : new(
-    root,
-    new((FixedEncounterKind)state.BattleVariant, state.PendingBattle),
-    random,
-    () => encounterSeed,
-    entered,
-    audio.LoadEffect,
-    bytes => exclusiveSound.PlayWave(bytes, CurrentEffectsVolume), state.HeroCatalog
-);
+            using var entry = PrepareEncounter(encounterSeed, entered);
             awardMusicTrack = entry.MusicTrack;
             var backdrop = new CombatSelectionBackdrop(entry.Runtime, entry.Assets, retainedBattleVisualDetail);
             battleArtwork = entry.Assets.Artwork;
@@ -102,7 +87,7 @@ public sealed partial class GameSession
                 root,
                 entry,
                 state,
-                random,
+                entry.CreateBattleRandom(),
                 bindings,
                 transport.Input,
                 () => CurrentEffectsVolume,
@@ -310,6 +295,18 @@ public sealed partial class GameSession
 
             combatControls?.Update();
         }
+    }
+
+    /// <summary>Rebuild the saved encounter without advancing the exploration or battle generator.</summary>
+    private CombatEntryPreparation PrepareEncounter(uint seed, uint entered)
+    {
+        var encounter = new LegacyRandom(seed);
+        void Play(ReadOnlyMemory<byte> bytes) => exclusiveSound.PlayWave(bytes, CurrentEffectsVolume);
+        return state.BattleVariant == (int)FixedEncounterKind.RandomField
+            ? CombatEntryPreparation.PrepareRandom(root, CombatRandomEncounterInputs.FromGlobals(state.Globals, state.PendingBattle),
+                encounter, () => seed, entered, audio.LoadEffect, Play, state.HeroCatalog)
+            : new CombatEntryPreparation(root, new((FixedEncounterKind)state.BattleVariant, state.PendingBattle),
+                encounter, () => seed, entered, audio.LoadEffect, Play, state.HeroCatalog);
     }
 
     private static uint ReadBattleSeed() => unchecked((uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
