@@ -664,6 +664,35 @@ The input router reads the window size once and reuses mapped coordinates until 
 
 The hosted mobile menu test passed with the 01MERCEN autosave. A separate October manual save from the 0.18.0 backup failed the uppercase location-label assertion with both the original and updated Core.
 
+The decoder timing probe loaded SPR.000 members into memory once, then decoded one member at a time and discarded the result after counting frames. It alternated which decoder ran first and forced collection before each timed pass. After one warm-up pair, median elapsed time across five passes fell from 492.9 to 157.7 ms for all 7,342 frames. Median process CPU time fell from 437.5 to 156.2 ms. This measures a full archive sweep on Windows. The game loads only the animations needed by the encounter.
+
+A separate replay compared 100,000 input samples with the same random seed. It included 4,440 resize requests, 4,424 focus loss requests, 13,729 pointer events and 7,262 input-source switches. Both versions produced the same hash of mapped coordinates, button states, focus, active source and switch count.
+
+### Build 30 on iPhone 16, December 16
+
+The device completed five 75-second EBAT916 fights with sound on iOS 27.2.1 in one process. The player reported no noticeable issues. The first four runs match the size of the build 29 series. The last column includes the additional fight. See the [display windows](Ios/iPhone16.build30.csv), [frame timings](Ios/iPhone16.frames30.csv), [main loop](Ios/iPhone16.gaps30.csv), [combat counters](Ios/iPhone16.combat30.csv) and [15 s checkpoints](Ios/iPhone16.benchmark30.csv).
+
+| Metric | Build 29, four | Build 30, first four | Build 30, all five |
+| --- | ---: | ---: | ---: |
+| Fresh frames/s | 39.391 | 39.353 | 39.371 |
+| CPU, one core | 61.06% | 59.59% | 60.96% |
+| CPU ms/fresh frame | 15.50 | 15.14 | 15.48 |
+| Game thread allocations, MiB/s | 0.791 | 0.590 | 0.571 |
+| Gen 0 collections per minute | 7.40 | 5.60 | 5.28 |
+| Peak RSS, MiB | 429.00 | 335.47 | 355.02 |
+| Passes per logical frame | 12,349 | 12,767 | 13,189 |
+| Sampled window pump, ns/pass | 291.82 | 229.81 | 230.90 |
+| Skipped frame numbers | 0 | 0 | 0 |
+| Simulation intervals over 50 ms | 2 | 0 | 0 |
+| Display intervals over 50 ms | 1 | 1 | 1 |
+| Longest display interval, ms | 50.37 | 50.06 | 50.06 |
+
+In the fifth run the loop made 44.01 million passes and spent 16.11 seconds waiting for input or a deadline. The first four averaged 37.72 million passes and 21.14 seconds waiting. CPU reached 66.40% on the fifth run. A cheaper input poll can leave time for more iterations in the same millisecond. Run-to-run variation exceeds the change in process CPU. Battery consumption remains unmeasured.
+
+Across all five runs the game thread allocated 214.22 MiB in 375.106 active seconds. All 878 intervals with HP loss lasted at most 43 ms. The longest simulation interval was under 50 ms. The 50.06 ms display interval spanned three callbacks with consecutive frame numbers. The two long simulation intervals coinciding with collections in build 29 did not recur. The highest thermal state was 0.
+
+Frame composition averaged 0.539 ms per logical frame. On the presentation side the mean copy took 0.126 ms, upload 0.164 ms and GPU execution 0.489 ms per Metal frame. Waiting for the GPU averaged 1.234 ms. These elapsed times can overlap and include waiting. They cannot be added to estimate process CPU usage.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
