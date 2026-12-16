@@ -542,6 +542,52 @@ For each schedule the SHA-256 digest matched across all 3,000 frames. It covers 
 
 An extra flag to skip the attacker loop when no attack was armed gave 19.16 s at 160 passes per awake ms, within the 18.47–19.33 s spread of the simpler loop. We dropped that flag. AI choices, wave counts, hit order, HP interpolation, camera steps and wait policy are unchanged.
 
+A second comparison used seeds 1, 7, 42, 123 and 903, each for 20 simulated seconds at four passes per awake ms. After every pass it added the encoded actor records, command indices, player slots, bound frame indices, targets, global variables and statuses, camera position, wave counters, RNG state and call count to the digest. All five digests matched over 261,270 passes, including the 4,000 rendered frames. The five fights made 132,423 random calls in both versions.
+
+### Build 28 on iPhone 16, December 16
+
+Two 75 s EBAT916 fights ran with sound in the same process. Each lasted one round with six allies and nine enemies. See the [display windows](Ios/iPhone16.build28.csv), [frame timings](Ios/iPhone16.frames28.csv), [loop details](Ios/iPhone16.gaps28.csv), [combat samples](Ios/iPhone16.combat28.csv) and [15 s checkpoints](Ios/iPhone16.benchmark28.csv).
+
+| Run | Fresh frames/s | Skipped | Intervals over 50 ms | Worst ms | CPU, one core | CPU ms/fresh frame | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 39.42 | 0 | 1 | 50.20 | 72.91% | 18.50 | 356.53 |
+| Repeat | 39.44 | 0 | 0 | 49.92 | 72.69% | 18.43 | 422.56 |
+
+The first fight had one 50.20 ms interval between fresh frames. Three display callbacks occurred in that interval with a maximum callback gap of 16.75 ms. Both fights finished without a simulation interval over 50 ms. The longest intervals with HP loss were 41 and 40 ms. Every display window reported thermal state 0.
+
+| Both fights combined | Build 27 | Build 28 |
+| --- | ---: | ---: |
+| Fresh frames/s | 39.436 | 39.434 |
+| CPU, one core | 74.56% | 72.80% |
+| CPU ms/fresh frame | 18.91 | 18.46 |
+| Actor update, ns per sampled actor pass | 931.7 | 576.2 |
+| Hit checks, ns per sampled actor pass | 142.6 | 27.1 |
+| Expiry check, ns per sampled clock read | 159.0 | 30.0 |
+| Outer passes per logical frame | 10,734 | 17,000 |
+| Outer passes | 63,536,193 | 100,607,760 |
+| Random calls | 28,371,850 | 48,221,065 |
+
+Stage means use sampled elapsed time including timer overhead. Process CPU covers all threads. The loop ran 58.35% more passes. The CPU change falls within the spread of the two build 27 runs. These plugged-in runs do not establish a battery benefit.
+
+### Roland in automated EBAT916
+
+The player noticed that Roland seemed to spend longer moving around. The iPhone checkpoints cover the whole party and cannot recover one actor's movements. The Windows probe followed the first party slot (type 0, saved player control, current control 0) after every pass for 75 simulated seconds. It used the same seed, encounter and wait rules as above. These fixed schedules explore sensitivity to pass frequency. They cannot reconstruct the two real-time recordings.
+
+| Passes per awake ms | Total passes | First attack state, s | Walk or run, s | Longest walk/run, s | Attack state, s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | 2,489,120 | 1.281 | 23.844 | 3.223 | 31.826 |
+| 160 | 7,914,038 | 5.379 | 28.007 | 3.449 | 30.912 |
+| 540 | 27,920,205 | 1.281 | 24.607 | 2.436 | 28.170 |
+| 590 | 29,418,456 | 1.281 | 25.119 | 3.504 | 32.430 |
+| 630 | 32,239,124 | 1.281 | 25.643 | 3.837 | 34.117 |
+| 930 | 46,840,052 | 2.984 | 17.144 | 2.014 | 33.963 |
+| 950 | 46,410,896 | 11.200 | 27.836 | 4.283 | 28.339 |
+| 980 | 49,500,034 | 2.984 | 26.184 | 4.879 | 41.223 |
+
+Times measure how long the actor occupied each motion state, including holds during global effects. Attack includes variations and commands. A hit can occur later or miss entirely. Walking and running exclude jumps. Long periods in a movement state can occur in either build. A faster loop alone does not predict how much of a particular encounter Roland will spend attacking.
+
+The old and new assemblies produced identical Roland summaries, RNG counts and frame/state digests at 630, 950 and 980 passes per awake ms. Both reproduced the 11.2 s opening delay at 950. On the phone, the number of decisions can change with throughput even when the code makes the same choice for the same input. Record per-actor motion and first attack timing in future cadence experiments before changing how often the simulation can run.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
