@@ -799,6 +799,21 @@ The one-step control first differed visually at 75 ms in all 13 comparisons. Thi
 change to battle timing. The player can compare the two modes on iOS before any decision
 to change the default. Replay step counts alone do not measure device CPU savings.
 
+### Trying the two modes in iOS 0.19.2-ios.22 (build 32)
+
+The button below the benchmark displays the current mode. Tap to switch from
+`Бой · обычный` to `Бой · 1 шаг/кадр` or back. The setting lives in the current
+game session and also applies to campaign battles. The benchmark remains isolated
+from campaign saves. Closing and relaunching the app restores the default.
+
+The hosted mobile session on Windows completed 75.015 seconds with 2,326 opportunities
+for 2,326 logical frames, then returned to the menu and restored the ordinary mode
+on a second tap. That host averaged 31.01 frames/s. One pass per frame ties the
+simulation frequency to the actual game frame rate, with a nominal 25 ms period.
+Use the phone's own logs to measure it there. Compare the feel of movement, attacks,
+hit reactions and manual control as well as the benchmark. Remove both diagnostic
+buttons and the test cadence before release.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

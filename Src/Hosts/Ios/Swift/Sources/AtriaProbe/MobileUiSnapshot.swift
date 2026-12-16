@@ -127,4 +127,7 @@ struct MobileUiSnapshot: Decodable {
     let textRequest: MobileTextRequest?
     let showProfilesButton: Bool
     let notice: String?
+#if ATRIA_FRAME_STATS
+    let combatModeLabel: String?
+#endif
 }

@@ -217,6 +217,10 @@ public sealed partial class GameSession
     {
         ulong outer = 0, frozen = 0;
         var waiter = window as IInputWait;
+#if ATRIA_FRAME_STATS
+        bool frameLocked = oneStepPerFrame && waiter is not null;
+        Console.WriteLine($"CombatCadence frameLocked={frameLocked} periodMs={combat.Ui.Schedule.Period}.");
+#endif
         bool afterRender = false;
         while (!combat.Coordinator.Completed)
         {
@@ -238,6 +242,21 @@ public sealed partial class GameSession
             }
             else
             {
+#if ATRIA_FRAME_STATS
+                // An early input signal leaves its edge queued. Only the due frame may run an actor pass.
+                if (frameLocked && window.Focused && !controls.FocusPauseRequested)
+                {
+                    uint now = gate.Clock.Milliseconds;
+                    if (!combat.Ui.Schedule.IsDue(now))
+                    {
+                        int delay = (int)Math.Min(17u, unchecked(combat.Ui.Schedule.Deadline - now));
+                        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        waiter!.WaitForInput(delay);
+                        combat.Execution.Timings.IdleWait(start, delay);
+                        continue;
+                    }
+                }
+#endif
                 var pass = combat.OuterOpportunity();
                 outer++;
 #if ATRIA_FRAME_STATS

@@ -244,6 +244,15 @@ public sealed partial class GameSession
     {
         if (mobileUiSnapshot is not { } snapshot || command.ContextId != snapshot.ContextId) return;
 #if ATRIA_FRAME_STATS
+        if (command is { Action: MobileUiAction.Activate, TargetId: "diagnostic.combatMode" })
+        {
+            if (snapshot.CombatModeLabel is not null && state.Mode == GameMode.MainMenu && !menu.Confirmation)
+            {
+                oneStepPerFrame = !oneStepPerFrame;
+                mobileUiContent = null;
+            }
+            return;
+        }
         if (command is { Action: MobileUiAction.Activate, TargetId: "diagnostic.benchmark" })
         {
             if (benchmarkScene is not null) benchmarkCancelled = true;
@@ -352,6 +361,15 @@ public sealed partial class GameSession
             textRequest,
             showProfiles,
             mobileUiNotice);
+#if ATRIA_FRAME_STATS
+        if (scene == "main" && state.Mode == GameMode.MainMenu && !menu.Confirmation)
+        {
+            bool be = GameText.Current.Language == LocalizationCatalog.BelarusianLanguage;
+            string label = oneStepPerFrame ? (be ? "Бой · 1 крок/кадр" : "Бой · 1 шаг/кадр")
+                : (be ? "Бой · звычайны" : "Бой · обычный");
+            candidate = candidate with { CombatModeLabel = label };
+        }
+#endif
         mobileUiContent = content;
         if (candidate == mobileUiSnapshot) return;
         mobileUiRevision = checked(mobileUiRevision + 1);

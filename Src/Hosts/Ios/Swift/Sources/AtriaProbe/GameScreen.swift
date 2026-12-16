@@ -54,6 +54,7 @@ struct GameScreen: UIViewControllerRepresentable {
 #if ATRIA_FRAME_STATS
     /// Temporary control for the isolated combat test, available only in profiling builds.
     private let benchmarkButton = NativeTouchButton(title: "", accessibilityLabel: "", compact: true)
+    private let combatModeButton = NativeTouchButton(title: "", accessibilityLabel: "", compact: true)
 #endif
     private let navigationButtons = UIView()
     private let combatButtons = UIView()
@@ -169,6 +170,12 @@ struct GameScreen: UIViewControllerRepresentable {
             self?.sendMobileCommand(contextId: snapshot.contextId, action: .activate, targetId: "diagnostic.benchmark")
         }
         view.addSubview(benchmarkButton)
+        combatModeButton.isHidden = true
+        combatModeButton.onTap = { [weak self] in
+            guard let snapshot = self?.mobileSnapshot, snapshot.combatModeLabel != nil else { return }
+            self?.sendMobileCommand(contextId: snapshot.contextId, action: .activate, targetId: "diagnostic.combatMode")
+        }
+        view.addSubview(combatModeButton)
 #endif
 
         for control in [dpad, stick, navigationButtons, combatButtons, languageButton] {
@@ -249,6 +256,10 @@ struct GameScreen: UIViewControllerRepresentable {
         benchmarkButton.isHidden = !testing && !(next.scene == "main" && next.showProfilesButton)
         let benchmarkTitle = testing ? "Стоп" : "Бенчмарк · 75 с"
         benchmarkButton.updateTitle(benchmarkTitle, accessibilityLabel: benchmarkTitle)
+        combatModeButton.isHidden = next.combatModeLabel == nil
+        if let title = next.combatModeLabel {
+            combatModeButton.updateTitle(title, accessibilityLabel: title)
+        }
 #endif
         if contextChanged || touchLayoutChanged { resetTouchControls(publishNeutral: true) }
         dpad.updateAccessibilityLabels(.init(up: next.labels.up, left: next.labels.left,
@@ -375,6 +386,8 @@ struct GameScreen: UIViewControllerRepresentable {
 #if ATRIA_FRAME_STATS
         let testWidth = min(safe.width, mobileSnapshot?.scene == "main" ? 170 : 88)
         benchmarkButton.frame = CGRect(x: safe.maxX - testWidth, y: safe.minY, width: testWidth, height: 48)
+        combatModeButton.frame = CGRect(x: safe.maxX - testWidth,
+            y: benchmarkButton.isHidden ? safe.minY : benchmarkButton.frame.maxY + 6, width: testWidth, height: 48)
 #endif
     }
 
@@ -476,6 +489,7 @@ struct GameScreen: UIViewControllerRepresentable {
         profilesButton.reset()
 #if ATRIA_FRAME_STATS
         benchmarkButton.reset()
+        combatModeButton.reset()
 #endif
         resettingTouchControls = false
         if publishNeutral { sendTouchSample(force: true) }

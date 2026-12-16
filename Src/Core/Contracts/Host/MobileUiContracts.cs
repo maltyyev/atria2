@@ -133,7 +133,13 @@ public sealed record MobileUiSnapshot(
     MobileMenuSnapshot? Menu = null,
     MobileTextRequest? TextRequest = null,
     bool ShowProfilesButton = false,
-    string? Notice = null);
+    string? Notice = null)
+{
+#if ATRIA_FRAME_STATS
+    /// <summary>Current combat cadence, visible only in the diagnostic main menu.</summary>
+    public string? CombatModeLabel { get; init; }
+#endif
+}
 
 /// <summary>A typed action raised by the native mobile menu.</summary>
 public readonly record struct MobileUiCommand(
