@@ -709,6 +709,35 @@ Previously an actor moving or changing target between the two observations preve
 
 All three 75-second EBAT916 replays retained the same frame and actor hashes, with first HP loss at 2.925 s. Ten further 20-second replays sampled state every simulated millisecond at eight passes per awake ms. Automated and scripted manual input each matched the previous reference for seeds 1, 7, 42, 123 and 903. The device determines the actual number of passes per millisecond, so the table alone cannot establish a CPU or battery gain.
 
+### Build 31 on iPhone 16, December 16
+
+Five consecutive EBAT916 runs with sound completed in one process on iOS 27.2.1. See the [display windows](Ios/iPhone16.build31.csv), [frame timings](Ios/iPhone16.frames31.csv), [main loop](Ios/iPhone16.gaps31.csv), [combat counters](Ios/iPhone16.combat31.csv) and [15 s checkpoints](Ios/iPhone16.benchmark31.csv).
+
+| Run | Active ms | Fresh FPS | CPU % of one core | MiB/s allocated | Peak MiB | Gen 0 | Simulation >50 ms | Display >50 ms | Max display ms | Passes/frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 75019 | 39.397 | 62.21 | 0.538 | 306.38 | 6 | 0 | 0 | 34.38 | 13922 |
+| 2 | 75004 | 39.349 | 56.44 | 0.548 | 351.13 | 6 | 1 | 1 | 50.41 | 11002 |
+| 3 | 75001 | 39.456 | 63.45 | 0.517 | 358.70 | 5 | 1 | 0 | 49.94 | 14237 |
+| 4 | 75016 | 39.311 | 59.73 | 0.622 | 358.70 | 8 | 0 | 1 | 50.14 | 12274 |
+| 5 | 75004 | 39.324 | 61.56 | 0.467 | 358.70 | 4 | 0 | 1 | 50.14 | 13254 |
+
+| Metric | Build 30, five runs | Build 31, five runs |
+| --- | ---: | ---: |
+| Fresh frames/s | 39.371 | 39.367 |
+| Skipped frame numbers | 0 | 0 |
+| Process CPU, one core | 60.96% | 60.67% |
+| CPU ms/fresh frame | 15.48 | 15.41 |
+| Passes per logical frame | 13,189 | 12,939 |
+| Game thread allocations, MiB/s | 0.571 | 0.538 |
+| Gen 0 collections per minute | 5.28 | 4.64 |
+| Peak RSS, MiB | 355.02 | 358.70 |
+| Simulation intervals over 50 ms | 0 | 2 |
+| Display intervals over 50 ms | 1 | 3 |
+
+Build 31 used 227,227 ms of process CPU across 374,500 ms of display windows and delivered 14,743 fresh frames. Passes per logical frame fell 1.90% on the device. CPU varied from 56.44% to 63.45% across individual runs. The change in mean CPU is too small to establish a repeatable reduction. The fixed-clock replay isolates the work saved for matched inputs. In live combat the number of random decisions and attack opportunities varies with timing.
+
+The three display intervals lasted 50.411, 50.144 and 50.142 ms. Each covered three callbacks and consecutive frame numbers. Both simulation intervals over 50 ms were below 51 ms, and one coincided with a collection. Across 1,091 intervals with HP loss, the longest lasted under 43 ms. The highest thermal state was 0. These plugged-in runs do not establish a change in battery drain.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
