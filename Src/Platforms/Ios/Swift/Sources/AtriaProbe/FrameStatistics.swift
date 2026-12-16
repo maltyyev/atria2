@@ -1,4 +1,5 @@
 #if ATRIA_FRAME_STATS
+import CoreFoundation
 import Darwin
 import Foundation
 import QuartzCore
@@ -14,6 +15,43 @@ import QuartzCore
     private var intervals: [Double] = []
     private var paths = FramePaths()
     private var lastPoll = 0.0
+    private var observers: [CFRunLoopObserver] = []
+    private var main = MainLoopInterval()
+    private var lastThreadCPU: UInt64 = 0
+
+    /// Observe only existing wakeups. Bracket the wait after other work and before wake handlers.
+    private func observeMainLoop() {
+        let wakeMask = CFRunLoopActivity.beforeTimers.rawValue | CFRunLoopActivity.afterWaiting.rawValue
+        let wake = CFRunLoopObserverCreateWithHandler(nil, wakeMask, true, Int.min) { [weak self] _, phase in
+            MainActor.assumeIsolated {
+                if phase == .beforeTimers { self?.main.turns += 1 }
+                else { self?.main.afterWaiting(CACurrentMediaTime()) }
+            }
+        }
+        let sleep = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue,
+                                                     true, Int.max) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.main.beforeWaiting(CACurrentMediaTime()) }
+        }
+        guard let wake, let sleep else {
+            AppLog.write("Main loop observation unavailable.")
+            return
+        }
+        observers = [wake, sleep]
+        for observer in observers { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
+    }
+
+    /// Snapshot before input, pixel copying and Metal work so their CPU time stays outside the gap.
+    func beginDraw() -> MainLoopInterval {
+        guard start != 0 else { return MainLoopInterval() }
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        if cpu >= lastThreadCPU { main.cpu = Double(cpu - lastThreadCPU) / 1_000_000_000 }
+        return main
+    }
+
+    func recordLayout(_ duration: Double) {
+        main.layouts += 1
+        main.layout += duration
+    }
 
     func changeScene(_ next: String) {
         guard scene != next else { return }
@@ -24,12 +62,15 @@ import QuartzCore
     /// One interval spans two successful completions with different Core sequence numbers.
     func poll(sequence: Int32, width: Int, height: Int, submitted: Bool, started: Double, path: FramePath) {
         let now = CACurrentMediaTime()
+        lastThreadCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        main = MainLoopInterval()
         if self.width != width || self.height != height {
             finish()
             self.width = width
             self.height = height
         }
         if start == 0 {
+            observeMainLoop()
             start = now
             cpuStart = Double(clock()) / Double(CLOCKS_PER_SEC)
             previous = now
@@ -55,6 +96,8 @@ import QuartzCore
     /// Flush at a scene boundary or suspend so background time never lowers the reported rate.
     func finish() {
         guard start != 0 else { return }
+        for observer in observers { CFRunLoopObserverInvalidate(observer) }
+        observers.removeAll()
         let elapsed = CACurrentMediaTime() - start
         let cpu = Double(clock()) / Double(CLOCKS_PER_SEC) - cpuStart
         if elapsed >= 1 {
@@ -70,8 +113,9 @@ import QuartzCore
                 + " p50ms=\(percentile(50)) p95ms=\(percentile(95)) p99ms=\(percentile(99))"
                 + " maxMs=\(intervals.last ?? 0) over50=\(intervals.filter { $0 > 50 }.count)"
                 + " cpuMs=\(Int(cpu * 1000)) peakRSS=\(peak) thermal=\(thermal)"
-                + "\n" + paths.summary
-            DispatchQueue.global(qos: .utility).async { AppLog.write(report) }
+            DispatchQueue.global(qos: .utility).async { [paths] in
+                AppLog.write(report + "\n" + paths.summary)
+            }
         }
         intervals.removeAll(keepingCapacity: true)
         paths = FramePaths()

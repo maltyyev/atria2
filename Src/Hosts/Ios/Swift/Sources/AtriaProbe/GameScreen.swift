@@ -3,6 +3,9 @@ import UIKit
 import MetalKit
 import AVFoundation
 import NativeCore
+#if ATRIA_FRAME_STATS
+import QuartzCore
+#endif
 
 @main
 struct AtriaApp: App {
@@ -205,6 +208,10 @@ struct GameScreen: UIViewControllerRepresentable {
     }
 
     override func viewDidLayoutSubviews() {
+#if ATRIA_FRAME_STATS
+        let layoutStart = CACurrentMediaTime()
+        defer { renderer?.stats.recordLayout(CACurrentMediaTime() - layoutStart) }
+#endif
         super.viewDidLayoutSubviews()
         renderer?.view.frame = view.bounds
         renderer?.updateContentViewport()
@@ -592,6 +599,9 @@ struct GameScreen: UIViewControllerRepresentable {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         renderer?.view.isPaused = true
+#if ATRIA_FRAME_STATS
+        renderer?.stats.finish()
+#endif
         if session.stop(owner: sessionOwner) {
             AppleAudio.setActive(false)
             AppleMovies.stop()

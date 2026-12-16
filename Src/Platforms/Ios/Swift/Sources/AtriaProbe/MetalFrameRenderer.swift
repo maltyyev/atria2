@@ -70,7 +70,7 @@ import QuartzCore
 #if ATRIA_FRAME_STATS
         let started = CACurrentMediaTime()
         var stamp = started
-        var path = FramePath()
+        var path = FramePath(main: stats.beginDraw())
         func split() -> Double {
             let now = CACurrentMediaTime()
             defer { stamp = now }

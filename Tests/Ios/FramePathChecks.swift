@@ -5,17 +5,35 @@
         paths.observe(FramePath(input: 0.001), gap: 0.015, previous: 12, sequence: 12, completedInterval: nil)
         paths.observe(FramePath(missedDrawables: 1, copy: 0.002), gap: 0.014,
             previous: 12, sequence: 13, completedInterval: nil)
-        paths.observe(FramePath(wait: 0.004, gpu: 0.002), gap: 0.060,
+        var activity = MainLoopInterval()
+        activity.afterWaiting(0.001)
+        activity.beforeWaiting(0.003)
+        activity.afterWaiting(0.013)
+        activity.beforeWaiting(0.016)
+        activity.afterWaiting(0.051)
+        activity.cpu = 0.006
+        activity.turns = 3
+        activity.layouts = 1
+        activity.layout = 0.002
+        paths.observe(FramePath(main: activity, wait: 0.004, gpu: 0.002), gap: 0.060,
             previous: 12, sequence: 16, completedInterval: 0.096)
         paths.observe(FramePath(upload: 0.003), gap: 0.013,
             previous: 16, sequence: 17, completedInterval: 0.016)
         let report = paths.summary.split(separator: "\n")
-        precondition(report.count == 2 && report[0].hasPrefix("FrameStages callbacks=4 missing=1 outsideUs=102000"))
+        precondition(report.count == 4 && report[0].hasPrefix("FrameStages callbacks=4 missing=1 outsideUs=102000"))
         precondition(report[1].hasPrefix("FramePeak from=12 to=16 intervalUs=96000 callbacks=3 missing=1 outsideUs=89000"))
         precondition(report[1].hasSuffix("maxGapUs=60000 inputUs=1000 copyUs=2000 uploadUs=0 drawableUs=0 encodeUs=0 waitUs=4000 gpuUs=2000"))
+        let counters = "turns=3 wakes=2 sleepUs=45000 maxSleepUs=35000 mainCpuUs=6000 layouts=1 layoutUs=2000"
+        precondition(report[2] == "FrameLoop " + counters)
+        precondition(report[3] == "FrameGap from=12 to=16 gapUs=60000 " + counters)
         paths.observe(FramePath(), gap: 0.130, previous: 17, sequence: 21, completedInterval: 0.130)
         precondition(paths.summary.contains("from=17 to=21 intervalUs=130000 callbacks=1 missing=0"))
         precondition(!FramePaths().summary.contains("FramePeak"))
-        print("Frame path PASS: repeated polls, retry, sequence jumps, overlapping GPU time and peak reset.")
+        var repeated = FramePaths()
+        repeated.observe(FramePath(), gap: 0.050, previous: 23, sequence: 23, completedInterval: nil)
+        precondition(!repeated.summary.contains("FrameGap"))
+        repeated.observe(FramePath(), gap: 0.073, previous: 23, sequence: 23, completedInterval: nil)
+        precondition(repeated.summary.contains("FrameGap from=23 to=23 gapUs=73000 turns=0 wakes=0"))
+        print("Frame path PASS. Polls, retry, sequence jumps, main loop waits, slow gaps and reset.")
     }
 }

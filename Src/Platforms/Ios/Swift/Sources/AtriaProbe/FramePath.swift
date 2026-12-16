@@ -1,12 +1,49 @@
 #if ATRIA_FRAME_STATS
+/// Main-thread work between the previous poll and entry to the next Metal draw.
+struct MainLoopInterval {
+    var turns = 0, wakes = 0, layouts = 0
+    var cpu = 0.0, waiting = 0.0, longestWait = 0.0, layout = 0.0
+    private var sleepStart: Double?
+
+    mutating func beforeWaiting(_ time: Double) { sleepStart = time }
+
+    mutating func afterWaiting(_ time: Double) {
+        guard let start = sleepStart else { return }
+        sleepStart = nil
+        let duration = max(0, time - start)
+        waiting += duration
+        longestWait = max(longestWait, duration)
+        wakes += 1
+    }
+
+    mutating func add(_ sample: MainLoopInterval) {
+        turns += sample.turns
+        wakes += sample.wakes
+        layouts += sample.layouts
+        cpu += sample.cpu
+        waiting += sample.waiting
+        longestWait = max(longestWait, sample.longestWait)
+        layout += sample.layout
+    }
+
+    /// CPU, layout wall time and run-loop waits are independent measurements.
+    var summary: String {
+        func us(_ seconds: Double) -> Int { Int((seconds * 1_000_000).rounded()) }
+        return "turns=\(turns) wakes=\(wakes) sleepUs=\(us(waiting)) maxSleepUs=\(us(longestWait))"
+            + " mainCpuUs=\(us(cpu)) layouts=\(layouts) layoutUs=\(us(layout))"
+    }
+}
+
 /// Wall time in seconds. GPU execution overlaps submission and waiting.
 struct FramePath {
+    var main = MainLoopInterval()
     var callbacks = 0, missedDrawables = 0
     var outside = 0.0, longestGap = 0.0, input = 0.0, copy = 0.0, upload = 0.0
     var drawable = 0.0, encode = 0.0, wait = 0.0, gpu = 0.0
 
     /// Include callbacks that found the previous sequence or could not present a drawable.
     mutating func add(_ draw: FramePath, gap: Double) {
+        main.add(draw.main)
         callbacks += 1
         missedDrawables += draw.missedDrawables
         outside += gap
@@ -33,10 +70,15 @@ struct FramePaths {
     private var window = FramePath(), pending = FramePath(), peak = FramePath()
     private var longest = 0.0
     private var from: Int32 = 0, to: Int32 = 0
+    private var gaps: [(from: Int32, to: Int32, seconds: Double, main: MainLoopInterval)] = []
 
     mutating func observe(_ draw: FramePath, gap: Double, previous: Int32, sequence: Int32, completedInterval: Double?) {
         window.add(draw, gap: gap)
         pending.add(draw, gap: gap)
+        // Gaps are disjoint, hence at most 200 samples per ten-second window.
+        if gap > 0.050 {
+            gaps.append((previous, sequence, gap, draw.main))
+        }
         guard let interval = completedInterval else { return }
         if interval > longest {
             longest = interval
@@ -51,6 +93,11 @@ struct FramePaths {
         var text = "FrameStages " + window.summary
         if longest > 0 {
             text += "\nFramePeak from=\(from) to=\(to) intervalUs=\(Int((longest * 1_000_000).rounded())) " + peak.summary
+        }
+        text += "\nFrameLoop " + window.main.summary
+        for sample in gaps {
+            let us = Int((sample.seconds * 1_000_000).rounded())
+            text += "\nFrameGap from=\(sample.from) to=\(sample.to) gapUs=\(us) " + sample.main.summary
         }
         return text
     }

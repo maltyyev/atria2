@@ -344,6 +344,16 @@ Only one game-thread interval exceeded 50 ms. Across 343 intervals with net HP l
 
 The loop averaged 9,021 passes per logical frame. Of the sampled passes, 99.82% reused the preceding millisecond. Actor updates accounted for 53.1% of sampled stage time. These wall-time samples include waits. First trace the main run loop and display callbacks against frame sequence numbers, including time outside the measured draw stages. Determine whether the main thread stalls or display callbacks stop arriving. Recheck fresh frame rate, skipped sequences and long intervals before tuning simulation passes.
 
+### Build 22 main thread diagnostics
+
+Repeat the build 21 benchmark on the same iPhone. The diagnostic host observes the main run loop without adding a timer or display link. It samples thread CPU time at draw entry and at the preceding poll. Formatting the report and writing it to disk run on a background queue. The combat workload and the previous renderer counters stay the same.
+
+- `FrameLoop` sums main loop activity between draw callbacks in a measurement window. `turns` counts the before-timers phase. `wakes` counts paired before-waiting and after-waiting notifications. `sleepUs` and `maxSleepUs` record total and longest time bracketed by those notifications. These spans include any delay in waking up.
+- `FrameGap` reports each gap over 50 ms between a completed poll and the next draw entry. `from` and `to` identify Core frame sequences around it. Repeated sequences are possible. `FrameStats.over50` instead covers complete intervals between fresh submissions, which can include several callbacks.
+- `mainCpuUs` measures time executing on the main thread in the gap. `layouts` and `layoutUs` cover the game controller's layout method. Layout time can overlap thread CPU time. Do not add these counters together.
+
+For the longest gaps, check whether one wait covers most of the interval, the loop keeps turning without drawing, or the main thread spends substantial CPU time outside drawing. Long gaps with little CPU time and few recorded waits need a blocking or scheduling trace. Compare both runs against the build 21 range before changing the simulation.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
