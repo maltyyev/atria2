@@ -814,6 +814,70 @@ Use the phone's own logs to measure it there. Compare the feel of movement, atta
 hit reactions and manual control as well as the benchmark. Remove both diagnostic
 buttons and the test cadence before release.
 
+### iPhone 16, build 32, two sessions
+
+Each trial ran the same 75-second benchmark with sound. The phone recorded B A A B B
+followed by A B B A A. The `session` and `frameLocked` columns in
+`Ios/iPhone16.combat32.csv` identify each battle. The other four build 32 CSVs use
+the same chronological numbering. Each mode has five complete battles.
+
+| Measurement | A, original | B, one pass per game frame |
+|---|---:|---:|
+| Active seconds | 375.059 | 375.050 |
+| Outer passes | 188,494,602 | 14,243 |
+| Passes per logical frame | 12,741.29 | 1.00 |
+| Logical frames/s | 39.44 | 37.98 |
+| Fresh frames/s | 39.43 | 37.94 |
+| Process CPU, one core | 61.14% | 27.02% |
+| CPU ms per fresh frame | 15.51 | 7.12 |
+| Fresh frame intervals over 50 ms | 2 | 9 |
+| Longest fresh frame interval, ms | 50.15 | 115.10 |
+| Game thread allocations, MiB/s | 0.548 | 0.534 |
+| Frames with net HP loss | 1,166 | 772 |
+
+The display windows cover 374.491 and 374.446 seconds. CPU and fresh FPS use
+totals from those windows. Logical rates use the full active duration. Peak RSS
+is cumulative per process. The first fight after each launch reached 306.56 MiB
+(B) and 306.52 MiB (A). The session peaks were 355.89 and 338.36 MiB. These
+measurements do not establish a memory saving. Net health loss can combine
+several hits in a frame. The player reported markedly slower action in B.
+The 55.8% reduction in CPU time per second came with a gameplay change.
+
+### iOS 0.19.2-ios.23 (build 33)
+
+A remains the default. The same toggle now selects `Бой · 80 FPS` for B.
+The game schedules one pass and one logical frame every 12.5 ms on average.
+Alternating 12 and 13 ms deadlines retain fractional time. A delay of at least
+25 ms resets the schedule to avoid a long burst of overdue frames. Metal requests
+80 FPS during B and can take the latest frame without blocking the simulation.
+Count produced and fresh frames separately. The physical display may present fewer.
+
+In a fixed-clock Windows probe using the EBAT916 test party, the first controlled
+hero received a single command at 1,100 ms. Walk was held for 500 ms. Attack and
+jump each used a separate 60 ms press. The 1 ms column samples the original
+controller once per millisecond for comparison. It does not emulate A's CPU load.
+
+| Time from command or between poses, ms | 1 ms sampling | 40 Hz | 80 Hz |
+|---|---:|---:|---:|
+| First walking pose intervals | 60 | 75 | 62–63 |
+| First airborne stage | 220 | 300 | 250 |
+| First attack back to idle | 243 | 300 | 287 |
+
+`CombatAnimationRuntime.Advance` advances one pose and schedules the next from
+the time it actually ran. Each late pose shifts the next deadline. Displacement
+and combat events also run there. The next experiment should separate simulation
+time from presentation, preserve the event order at crossed deadlines, and
+measure input latency. iOS touch already queues transitions. Physical controller
+sampling still runs on the Metal callback. Preserve input ordering, release
+edges and focus resets when moving capture off the display clock.
+
+The hosted iOS session on Windows ran B twice with silent test devices.
+The run concurrent with compilation produced 5,606 frames in 75.011 seconds.
+The repeat produced 5,985 in 75.006 seconds (79.79/s). Both recorded one
+opportunity per frame and returned to the menu, where the toggle restored A.
+A separate schedule check covered 6,000 deadlines, a paused redraw, recovery
+from a stall and preservation of a custom period. Phone measurements are pending.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

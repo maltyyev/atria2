@@ -173,11 +173,16 @@ public sealed partial class GameSession
                         combat.Execution.VisualDetail.ToString(),
                         Adjust: d => combat.Execution.VisualDetail = Math.Clamp(combat.Execution.VisualDetail + d, 0, 3)
                     ));
-                    rows.Add(new(
-                        GameText.Get("ui.combat.legacyFramePeriod"),
-                        GameText.Format("ui.units.milliseconds", ("amount", combat.Ui.Schedule.Period)),
-                        Adjust: d => combat.Ui.Schedule.PollSpeedKeys(scan => scan == (d < 0 ? 0x12 : 0x13), gate.Clock.Milliseconds)
-                    ));
+#if ATRIA_FRAME_STATS
+                    if (!combat.Ui.Schedule.Diagnostic80Hz)
+#endif
+                    {
+                        rows.Add(new(
+                            GameText.Get("ui.combat.legacyFramePeriod"),
+                            GameText.Format("ui.units.milliseconds", ("amount", combat.Ui.Schedule.Period)),
+                            Adjust: d => combat.Ui.Schedule.PollSpeedKeys(scan => scan == (d < 0 ? 0x12 : 0x13), gate.Clock.Milliseconds)
+                        ));
+                    }
                 }
 
                 if (panel.Input(controls, rows))

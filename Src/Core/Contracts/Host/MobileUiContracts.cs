@@ -138,6 +138,8 @@ public sealed record MobileUiSnapshot(
 #if ATRIA_FRAME_STATS
     /// <summary>Current combat cadence, visible only in the diagnostic main menu.</summary>
     public string? CombatModeLabel { get; init; }
+    /// <summary>Request faster presentation only while the 80 Hz experiment is active.</summary>
+    public bool FastCombat { get; init; }
 #endif
 }
 

@@ -365,10 +365,12 @@ public sealed partial class GameSession
         if (scene == "main" && state.Mode == GameMode.MainMenu && !menu.Confirmation)
         {
             bool be = GameText.Current.Language == LocalizationCatalog.BelarusianLanguage;
-            string label = oneStepPerFrame ? (be ? "Бой · 1 крок/кадр" : "Бой · 1 шаг/кадр")
+            string label = oneStepPerFrame ? "Бой · 80 FPS"
                 : (be ? "Бой · звычайны" : "Бой · обычный");
             candidate = candidate with { CombatModeLabel = label };
         }
+        if (oneStepPerFrame && scene is "combat" or "benchmark")
+            candidate = candidate with { FastCombat = true };
 #endif
         mobileUiContent = content;
         if (candidate == mobileUiSnapshot) return;

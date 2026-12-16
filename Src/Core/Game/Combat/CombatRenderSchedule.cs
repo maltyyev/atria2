@@ -17,6 +17,11 @@ public sealed class CombatRenderSchedule
     {
         get; private set;
     }
+#if ATRIA_FRAME_STATS
+    // Session-only experiment. Keep the user's saved combat speed intact.
+    internal bool Diagnostic80Hz { get; set; }
+    private bool longInterval;
+#endif
 
     public CombatRenderSchedule(uint initialSample, int initialPeriod = MinimumPeriod)
     {
@@ -32,12 +37,30 @@ public sealed class CombatRenderSchedule
     //0x40849c/0x40849e: original signed CMP/JL, including the original signed-tick boundary behavior.
     public bool IsDue(uint sampledNow) => unchecked((int)sampledNow) >= unchecked((int)Deadline);
     /// <summary>Invoke after stateful render, global UI and native presentation. No replay of missed renders.</summary>
-    public void CompleteLogicalRender(uint sampledNow) => Deadline = unchecked(sampledNow + (uint)Period);
+    public void CompleteLogicalRender(uint sampledNow)
+    {
+#if ATRIA_FRAME_STATS
+        if (Diagnostic80Hz)
+        {
+            // Two ticks span 25 ms. Anchor to the schedule so a late wake doesn't delay every later tick.
+            int late = unchecked((int)(sampledNow - Deadline));
+            if (late < 0) return; // A paused redraw reuses the last sample.
+            if (late >= 25) Deadline = sampledNow; // Discard a long stall instead of replaying a backlog.
+            Deadline = unchecked(Deadline + (longInterval ? 13u : 12u));
+            longInterval = !longInterval;
+            return;
+        }
+#endif
+        Deadline = unchecked(sampledNow + (uint)Period);
+    }
     //0x45ace8 is shared with the detail keys; their actual input handler may call this same refresh.
     public void RefreshSettingsNotice(uint sampledNow) => SettingsNoticeDeadline = unchecked(sampledNow + 5000);
     /// <summary>0x407fe0: E/0x12 takes priority over R/0x13; even a bounded key refreshes the notice.</summary>
     public bool PollSpeedKeys(Func<byte, bool> query, uint sampledNow)
     {
+#if ATRIA_FRAME_STATS
+        if (Diagnostic80Hz) return false;
+#endif
         ArgumentNullException.ThrowIfNull(query);
         if (query(0x12))
         {

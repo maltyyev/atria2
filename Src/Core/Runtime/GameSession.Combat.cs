@@ -219,7 +219,11 @@ public sealed partial class GameSession
         var waiter = window as IInputWait;
 #if ATRIA_FRAME_STATS
         bool frameLocked = oneStepPerFrame && waiter is not null;
-        Console.WriteLine($"CombatCadence frameLocked={frameLocked} periodMs={combat.Ui.Schedule.Period}.");
+        combat.Ui.Schedule.Diagnostic80Hz = frameLocked;
+        // A 60 Hz screen can take the latest completed image without blocking the 80 Hz simulation.
+        if (frameLocked && presenter is IFrameWaitLimiter limiter)
+            limiter.WaitBudgetMilliseconds = () => blockingControls || combat.Coordinator.NativePause ? 17 : 0;
+        Console.WriteLine($"CombatCadence frameLocked={frameLocked} periodUs={(frameLocked ? 12500 : combat.Ui.Schedule.Period * 1000)}.");
 #endif
         bool afterRender = false;
         while (!combat.Coordinator.Completed)

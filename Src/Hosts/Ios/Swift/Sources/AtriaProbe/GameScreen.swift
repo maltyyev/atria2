@@ -252,6 +252,10 @@ struct GameScreen: UIViewControllerRepresentable {
         mobileSnapshot = next
 #if ATRIA_FRAME_STATS
         renderer.stats.changeScene(next.scene)
+        let preferredFPS = next.fastCombat ? 80 : 60
+        if renderer.view.preferredFramesPerSecond != preferredFPS {
+            renderer.view.preferredFramesPerSecond = preferredFPS
+        }
         let testing = next.scene == "benchmark" || next.scene == "benchmark.loading"
         benchmarkButton.isHidden = !testing && !(next.scene == "main" && next.showProfilesButton)
         let benchmarkTitle = testing ? "Стоп" : "Бенчмарк · 75 с"

@@ -129,5 +129,6 @@ struct MobileUiSnapshot: Decodable {
     let notice: String?
 #if ATRIA_FRAME_STATS
     let combatModeLabel: String?
+    let fastCombat: Bool
 #endif
 }
