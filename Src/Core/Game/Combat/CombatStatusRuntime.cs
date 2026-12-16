@@ -12,11 +12,12 @@ public static class CombatStatusRuntime
     private const int UrgentBlinkInterval = 300;
     public static void Advance(CombatSceneRuntime runtime, Span<CombatStatusSlot> globalStatus, uint milliseconds)
     {
+        runtime.NextStatusExpiry = int.MaxValue;
         ExpireBank(runtime, -1, globalStatus, milliseconds);
-        for (int actorIndex = 0; actorIndex < runtime.Actors.Count; actorIndex++)
+        var actors = runtime.ActorSlots;
+        for (int actorIndex = 0; actorIndex < actors.Length; actorIndex++)
         {
-            Span<CombatStatusSlot> statuses = runtime.Actors[actorIndex].State.StatusBank.AsSpan();
-            ExpireBank(runtime, actorIndex, statuses, milliseconds);
+            ExpireBank(runtime, actorIndex, actors[actorIndex].State.StatusBank, milliseconds);
         }
     }
 
@@ -26,8 +27,10 @@ public static class CombatStatusRuntime
         {
             ref var slot = ref bank[index];
             int deadline = slot.Deadline;
-            if (deadline == 0 || unchecked((int)milliseconds) < deadline)
+            if (deadline == 0) continue;
+            if (unchecked((int)milliseconds) < deadline)
             {
+                runtime.NextStatusExpiry = Math.Min(runtime.NextStatusExpiry, deadline);
                 continue;
             }
 

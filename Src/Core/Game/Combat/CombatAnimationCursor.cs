@@ -314,15 +314,17 @@ public sealed class CombatAnimationCursor(CombatActorState actor, CombatInfoChar
             throw new InvalidDataException("Combat frame counter has no actual sequence frame.");
         }
 
-        int sprite = assets.Animation.Sequences[sequence].Frames[index].SpriteFrameIndex;
+        var frame = assets.Animation.Sequences[sequence].Frames[index];
+        int sprite = frame.SpriteFrameIndex;
         if ((uint)sprite >= (uint)assets.Sprites.Frames.Length)
         {
             throw new InvalidDataException("Combat frame counter refers to an absent sprite.");
         }
 
         boundFrame = index;
-        displayedSprite = null;
-        frameOverride = null;
+        // Projection, camera and collision all read this binding before the next frame change.
+        displayedSprite = assets.Sprites.Frames[sprite];
+        frameOverride = frame;
     }
 
     public int AuxiliaryFrameCount => assets.Animation.Sequences[auxiliarySequence].Frames.Length;

@@ -120,7 +120,7 @@ public sealed class CombatActorController : ICombatActorActions
     public void Process(int actorIndex, uint milliseconds)
     {
         now = milliseconds;
-        CombatActorImage image = runtime.Actors[actorIndex];
+        CombatActorImage image = runtime.ActorSlots[actorIndex];
         CombatActorState actor = image.State;
         if (image.IsRitualAnchor)
         {
@@ -136,7 +136,7 @@ public sealed class CombatActorController : ICombatActorActions
 #if ATRIA_FRAME_STATS
             DecisionTimings?.BeginDecision();
 #endif
-            Automatic(actorIndex, milliseconds);
+            Automatic(actorIndex, image, milliseconds);
 #if ATRIA_FRAME_STATS
             DecisionTimings?.EndDecision();
 #endif
@@ -336,11 +336,10 @@ public sealed class CombatActorController : ICombatActorActions
         }
     }
 
-    private void Automatic(int index, uint milliseconds)
+    private void Automatic(int index, CombatActorImage image, uint milliseconds)
     {
         uint opportunityInterval = Math.Clamp(milliseconds - previousAutomaticOpportunity[index], 1u, MaximumForecastOpportunityInterval);
         previousAutomaticOpportunity[index] = milliseconds;
-        CombatActorImage image = runtime.Actors[index];
         CombatActorState actor = image.State;
         if (actor.Team >= 100 && !effects.GlobalEffectBusy && Spells is { } spells)
         {

@@ -224,7 +224,7 @@ public sealed class CombatParticleMagicRuntime
     private void Status(CombatActorImage owner, int code, int bank, int field3)
     {
         int deadline = unchecked((owner.State.Rank + 5) * 4000 + (int)now());
-        CombatStatusSlots.Insert(
+        runtime.InsertStatus(
             bank == 0 ? owner.State.StatusBank.AsSpan() : GlobalStatus,
             code,
             bank,

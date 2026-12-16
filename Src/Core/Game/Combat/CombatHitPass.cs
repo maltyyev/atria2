@@ -8,12 +8,13 @@ public sealed class CombatHitPass(CombatSceneRuntime runtime, CombatHitExecutor 
 {
     public void Run(uint milliseconds)
     {
-        for (int a = 0; a < runtime.Actors.Count; a++)
+        var actors = runtime.ActorSlots;
+        for (int a = 0; a < actors.Length; a++)
         {
-            CombatActorImage attacker = runtime.Actors[a];
+            CombatActorImage attacker = actors[a];
             CombatActorState record = attacker.State;
             if (record.Active == 0 || record.HitLatch == 0 || (record.ActionFlags & (int)CombatActionFlags.Dead) != 0
-|| record.AttackLeft == record.AttackRight)
+                || record.AttackLeft == record.AttackRight)
             {
                 continue;
             }
@@ -23,11 +24,11 @@ public sealed class CombatHitPass(CombatSceneRuntime runtime, CombatHitExecutor 
                 throw new InvalidOperationException("Active hit actor has no actual bindings.");
             }
 
-            for (int d = 0; d < runtime.Actors.Count; d++)
+            for (int d = 0; d < actors.Length; d++)
             {
                 // Original clears DD on every target iteration; it does not recheck DD inside this pass.
                 record.HitLatch = 0;
-                CombatActorImage target = runtime.Actors[d];
+                CombatActorImage target = actors[d];
                 if (d == a || target.State.Health <= 0)
                 {
                     continue;

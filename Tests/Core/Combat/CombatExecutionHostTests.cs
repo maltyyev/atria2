@@ -102,6 +102,7 @@ public static class CombatExecutionHostTests
         var retained = new CombatExecutionHost(root, entry, state, random, bindings, input, () => -10000, new Transport(), () => now, now, 205, 3);
         Check(retained.Ui.Schedule.Period == 205 && retained.Execution.VisualDetail == 3, "A later battle receives retained E/R speed and Q/W detail rather than reinitializing application defaults.");
         CheckWaitBudget(retained);
+        CheckStatusDeadlines(retained, ref now);
         return new(snapshot, transport.Pixels, random.State, random.Calls, transport.Presents);
         void CopyExtra()
         {
@@ -110,6 +111,44 @@ public static class CombatExecutionHostTests
                 Check(host.PresentCached(), "A completed frame must be available.");
             }
         }
+    }
+
+    /// <summary>Exercise the live clock with new, refreshed, cleared and simultaneous effects.</summary>
+    private static void CheckStatusDeadlines(CombatExecutionHost host, ref uint now)
+    {
+        var execution = host.Execution;
+        var scene = execution.Runtime;
+        int party = scene.Scene.PartyStartIndex;
+        var actor = scene.Actors[party].State;
+        var global = execution.Magic.GlobalStatus;
+        foreach (var image in scene.Actors) Array.Clear(image.State.StatusBank);
+        execution.AdvanceStatuses(now);
+        Check(scene.NextStatusExpiry == int.MaxValue, "Empty banks requested an expiry scan.");
+
+        execution.ApplyFrameEffect(party, 107, 0, now);
+        int start = (int)now;
+        Check(scene.NextStatusExpiry == start + (actor.Rank + 5) * 4000, "A new spell did not wake the expiry pass.");
+        scene.InsertStatus(actor.StatusBank, 7, 0, 0, start + 2, 0, start);
+        scene.InsertStatus(actor.StatusBank, 7, 0, 0, start + 5, 0, start);
+        scene.InsertStatus(global, 16, 1, 0, start + 3, 0, start);
+        now += 2;
+        host.OuterOpportunity();
+        Check(actor.CriticalBonus != 0 && scene.NextStatusExpiry == start + 3, "A refreshed spell expired at its old deadline.");
+
+        Array.Clear(global);
+        now++;
+        host.OuterOpportunity();
+        Check(actor.CriticalBonus != 0 && scene.NextStatusExpiry == start + 5, "Clearing a global spell lost the personal deadline.");
+        scene.InsertStatus(global, 16, 1, 0, start + 5, 0, start);
+        now += 2;
+        host.OuterOpportunity();
+        Check(actor.CriticalBonus == 0 && global[0].Deadline == 0 && scene.NextStatusExpiry == int.MaxValue,
+            "Personal and global spells must both expire on the deadline.");
+
+        actor.DefenseBonus = 5;
+        scene.InsertStatus(actor.StatusBank, 8, 0, 0, (int)now, 0, (int)now);
+        host.OuterOpportunity();
+        Check(actor.DefenseBonus == 0, "An effect inserted between samples at the same millisecond survived.");
     }
 
     /// <summary>Check the wait bound on a spent encounter after taking the replay snapshot.</summary>

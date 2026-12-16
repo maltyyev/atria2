@@ -86,10 +86,11 @@ public sealed class CombatFrameRuntime
         bool spawned = false;
         bool waveManaRestored = false;
         state.Globals[68] = 0; //407e33 WORD reset, adjacent global69 is independent.
-        for (int i = 0; i < runtime.Actors.Count; i++)
+        var actors = runtime.ActorSlots;
+        for (int i = 0; i < actors.Length; i++)
         {
             currentActor = i;
-            CombatActorImage image = runtime.Actors[i];
+            CombatActorImage image = actors[i];
             CombatActorState actor = image.State;
             if (actor.SpawnCondition == 0)
             {
@@ -130,7 +131,7 @@ public sealed class CombatFrameRuntime
                     CombatSpriteProjection.Update(actor, image.Binding.Info.Type, image.Animation.CurrentFrame, image.Animation.CurrentSprite);
                 }
 
-                camera.Update(i);
+                camera.Update(image);
                 CombatAnimationRuntime.Advance(image, state, milliseconds, VisualDetail, nextRandom, playSound, spawnParticle, frameEffect, consumedNotice, cycle, Shake);
                 CombatSpriteProjection.UpdateTrackingX(actor, image.Animation.CurrentSprite);
             }

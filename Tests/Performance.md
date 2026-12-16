@@ -526,6 +526,22 @@ The two runs produced 5,908 fresh frames at 39.44 frames/s and 74.56% CPU, compa
 
 Both fights ended with zero registered voices and buffers. The second fight started in the same process with 22 reusable nodes. Play commands still took 91.5% of measured queue time, including 676.81 ms during seconds 50–60. Pool growth alone cannot explain this pattern. Separate connection, engine start, buffer scheduling and player start costs before changing playback behavior. These are command timings. Measuring when the sound becomes audible requires a separate test.
 
+### Build 28, serial combat work on Windows
+
+The actor, camera and hit loops use the same slots in the same order. Each normal animation rebind keeps its validated frame and sprite for subsequent reads. The clock checks the earliest possible status expiry before scanning global and personal banks. Spells and on-hit effects register their deadlines even within one clock tick. A refresh or clear can trigger one early scan. Blink updates still follow rendering.
+
+The 75 s EBAT916 replay used six automated heroes, nine enemies, seed 123 and alternating display waits of up to 5 and 13 ms, bounded by the simulation. The table shows process CPU seconds, including digest work, on the same Windows machine. The middle row uses medians of three runs per variant in rotating order. The others are individual runs.
+
+| Passes per awake ms | Actual passes | Random calls | Build 27 CPU s | Build 28 CPU s | Reduction |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | 2,489,120 | 1,300,155 | 13.20 | 11.33 | 14.2% |
+| 160 | 7,914,038 | 4,312,496 | 24.47 | 19.19 | 21.6% |
+| 540 | 27,920,205 | 13,819,915 | 64.33 | 46.69 | 27.4% |
+
+For each schedule the SHA-256 digest matched across all 3,000 frames. It covers every pixel, HP, displayed HP, horizontal anchor, depth, motion, action flags and random state. First observed damage was at 2,925 ms. The schedules have different random call counts, so the comparison holds each schedule fixed. Live devices can spend saved time running additional passes.
+
+An extra flag to skip the attacker loop when no attack was armed gave 19.16 s at 160 passes per awake ms, within the 18.47–19.33 s spread of the simpler loop. We dropped that flag. AI choices, wave counts, hit order, HP interpolation, camera steps and wait policy are unchanged.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

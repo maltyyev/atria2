@@ -36,6 +36,7 @@ public static class CombatSlowDurationTests
         int playerIndex = scene.PartyStartIndex;
         var player = runtime.Actors[playerIndex];
         var hits = new CombatHitState(runtime.Actors.Count);
+        var global = new CombatStatusSlot[CombatStatusSlots.GlobalCount];
         // Controlled type/level fixtures over real bound actor/animation assets exercise the production hit path.
         foreach (int type in new[]
         {
@@ -57,6 +58,7 @@ public static class CombatSlowDurationTests
                 enemy.Binding!.Info.Type = type;
                 W(enemy.State, 0x1ec, level);
                 player.State.StatusBank.AsSpan().Clear();
+                CombatStatusRuntime.Advance(runtime, global, 1000);
                 W(player.State, 0x2ac, 0);
                 W(player.State, 0x2b4, 0);
                 W(player.State, 0x170, 100000);
@@ -71,6 +73,8 @@ public static class CombatSlowDurationTests
                 {
                 }, _ => throw new InvalidOperationException("High-HP duration fixture must survive."));
                 var result = Hit(1000);
+                int deadline = player.State.StatusBank[0].Deadline;
+                Check(runtime.NextStatusExpiry == (deadline == 0 ? int.MaxValue : deadline), "An on-hit effect did not update the next expiry.");
                 if (type is 14 or 23)
                 {
                     int duration = (level + 5) * 2000;
@@ -79,9 +83,9 @@ public static class CombatSlowDurationTests
                     Check(I(player.State, 0x244) == 1000 + duration && I(player.State, 0x248) == 15, "deadline is half original duration for both enemy types");
                     Hit(1500);
                     Check(I(player.State, 0x244) == 1500 + duration, "repeat hit refreshes using shortened duration");
-                    CombatStatusRuntime.Advance(runtime, new CombatStatusSlot[CombatStatusSlots.GlobalCount], (uint)(1500 + duration - 1));
+                    CombatStatusRuntime.Advance(runtime, global, (uint)(1500 + duration - 1));
                     Check(I(player.State, 0x2ac) == 1, "slow remains active immediately before deadline");
-                    CombatStatusRuntime.Advance(runtime, new CombatStatusSlot[CombatStatusSlots.GlobalCount], (uint)(1500 + duration));
+                    CombatStatusRuntime.Advance(runtime, global, (uint)(1500 + duration));
                     Check(I(player.State, 0x2ac) == 0 && I(player.State, 0x244) == 0, "normal status expiry clears slow at shortened deadline");
                 }
                 else if (type == 25)

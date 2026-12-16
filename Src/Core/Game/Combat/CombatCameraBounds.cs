@@ -76,9 +76,11 @@ public sealed class CombatCameraBounds(CombatSceneRuntime runtime, CombatScrollL
     public CombatScrollLayer Primary { get; } = primary;
     public CombatScrollLayer? Secondary { get; } = secondary;
 
-    public void Update(int index)
+    public void Update(int index) => Update(runtime.ActorSlots[index]);
+
+    /// <summary>Apply camera movement and clamping for the actor being processed.</summary>
+    internal void Update(CombatActorImage image)
     {
-        CombatActorImage image = runtime.Actors[index];
         CombatActorState actor = image.State;
         if (image.Animation is null)
         {
@@ -161,7 +163,7 @@ public sealed class CombatCameraBounds(CombatSceneRuntime runtime, CombatScrollL
 
     private void Translate(int dx, int dy)
     {
-        foreach (CombatActorImage image in runtime.Actors)
+        foreach (CombatActorImage image in runtime.ActorSlots)
         {
             CombatActorState a = image.State;
             if (a.Active == 0)

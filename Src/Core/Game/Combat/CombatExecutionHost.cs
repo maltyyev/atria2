@@ -149,7 +149,8 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     private uint SampleInputClock()
     {
         uint now = readClock();
-        Execution.AdvanceStatuses(now);
+        if (unchecked((int)now) >= Execution.Runtime.NextStatusExpiry)
+            Execution.AdvanceStatuses(now);
 #if ATRIA_FRAME_STATS
         if (Execution.Timings.Sampling) Execution.Timings.StatusUpdated();
 #endif

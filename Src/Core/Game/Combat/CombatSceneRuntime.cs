@@ -77,6 +77,19 @@ public sealed class CombatSceneRuntime
     {
         get;
     }
+    /// <summary>Fixed slot order for the per-pass loops, without dispatch through the public list.</summary>
+    internal ReadOnlySpan<CombatActorImage> ActorSlots => actors;
+
+    /// <summary>Earliest possible expiry. Clearing or renewing a slot can only cause an early scan.</summary>
+    internal int NextStatusExpiry { get; set; } = int.MinValue;
+
+    /// <summary>Wake the expiry pass even when an effect is applied after this clock sample.</summary>
+    internal void InsertStatus(Span<CombatStatusSlot> slots, int code, int bankFlag, int teamSide, int deadline, int sourceType, int milliseconds)
+    {
+        CombatStatusSlots.Insert(slots, code, bankFlag, teamSide, deadline, sourceType, milliseconds);
+        if (deadline != 0) NextStatusExpiry = Math.Min(NextStatusExpiry, deadline);
+    }
+
     public IReadOnlyList<CombatInfoBinding> InfoBindings => bindings.AsReadOnly();
     public int[] TargetIndices
     {

@@ -68,14 +68,14 @@ public static class CombatHitRuntime
         if (attackerTraits.SlowsTarget)
         {
             // Approved0.3.6 balance change: halve enemy on-hit slow duration, including refreshes.
-            CombatStatusSlots.Insert(d.StatusBank, 16, 0, 1, unchecked((a.Rank + StatusRankOffset) * SlowMillisecondsPerRank + now), attackerType, now);
+            runtime.InsertStatus(d.StatusBank, 16, 0, 1, unchecked((a.Rank + StatusRankOffset) * SlowMillisecondsPerRank + now), attackerType, now);
             d.Slow = 1;
         }
 
         if (attackerTraits.PoisonsTarget)
         {
             d.Poison = 1;
-            CombatStatusSlots.Insert(d.StatusBank, 32, 0, 1, unchecked((a.Rank + StatusRankOffset) * PoisonMillisecondsPerRank + now), attackerType, now);
+            runtime.InsertStatus(d.StatusBank, 32, 0, 1, unchecked((a.Rank + StatusRankOffset) * PoisonMillisecondsPerRank + now), attackerType, now);
         }
 
         if (attackerTraits.AllowsStatusOnlyHit && unchecked((short)frame.Damage) == 0)
