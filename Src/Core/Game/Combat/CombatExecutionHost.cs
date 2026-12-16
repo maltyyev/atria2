@@ -24,7 +24,9 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     private readonly Func<uint> readClock, sampleInputClock;
     private readonly CombatGlobalUiRaster uiRaster;
     private readonly LegacyRandom random;
-    private uint observedAt, checkedAt = uint.MaxValue;
+    private enum Observation { FirstComparison, FinalComparison, Done }
+    private uint observedAt;
+    private Observation observation;
     private ulong observedRolls;
     private (int X, int Y) observedCamera;
     private DecisionSample[]? observations;
@@ -159,10 +161,10 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     // Leave the final millisecond to the game thread and bound the time until the next pump.
     private static int BeforeDeadline(int next, int now) => (int)Math.Clamp((long)next - now - 1, 0, 17);
 
-    /// <summary>Compare two passes at the same clock tick. A roll or a changed target keeps the loop running.</summary>
+    /// <summary>Wait only after two consecutive matching passes. Allow one further comparison after an actor changes.</summary>
     internal int SettledWaitBudget(uint milliseconds)
     {
-        if (checkedAt == milliseconds) return 0;
+        if (observation == Observation.Done && observedAt == milliseconds) return 0;
         var runtime = Execution.Runtime;
         var actors = runtime.ActorSlots;
         var camera = Execution.Camera.Primary;
@@ -171,12 +173,12 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             observedAt = milliseconds;
             observedRolls = random.Calls;
             observedCamera = (camera.X, camera.Y);
-            observations ??= new DecisionSample[actors.Length];
-            for (int i = 0; i < actors.Length; i++)
-                observations[i] = new(actors[i].State, runtime.TargetIndices[i]);
+            observation = Observation.FirstComparison;
+            CaptureActors();
             return 0;
         }
-        checkedAt = milliseconds;
+        bool canRetry = observation == Observation.FirstComparison;
+        observation = Observation.Done;
         if (observedRolls != random.Calls || observedCamera != (camera.X, camera.Y)
             || Coordinator.Completed || Coordinator.NativePause) return 0;
         if (Execution.GlobalEffectBusy) return IdleWaitBudget(milliseconds);
@@ -187,7 +189,17 @@ public sealed class CombatExecutionHost : ICombatSerialHost
         {
             var image = actors[i];
             var actor = image.State;
-            if (actor.SpawnCondition != 0 || observations[i] != new DecisionSample(actor, runtime.TargetIndices[i])) return 0;
+            if (actor.SpawnCondition != 0) return 0;
+            if (observations[i] != new DecisionSample(actor, runtime.TargetIndices[i]))
+            {
+                // Give earlier actors a pass to react. Keep the original RNG and camera guards for the entire tick.
+                if (canRetry)
+                {
+                    CaptureActors();
+                    observation = Observation.FinalComparison;
+                }
+                return 0;
+            }
             if (actor.Active == 0) continue;
             // An empty attack rectangle can stay latched until a different sprite is bound.
             if (actor.JumpStage != 0 || actor.DisplayedHealth > actor.Health
@@ -216,6 +228,16 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             next = Math.Min(next, actor.AnimationDeadline);
         }
         return BeforeDeadline(next, now);
+    }
+
+    /// <summary>Record the actor state visible to the next pass without replacing the tick's other guards.</summary>
+    private void CaptureActors()
+    {
+        var runtime = Execution.Runtime;
+        var actors = runtime.ActorSlots;
+        observations ??= new DecisionSample[actors.Length];
+        for (int i = 0; i < actors.Length; i++)
+            observations[i] = new(actors[i].State, runtime.TargetIndices[i]);
     }
 
     private uint SampleInputClock()

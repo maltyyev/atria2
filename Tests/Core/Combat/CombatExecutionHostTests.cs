@@ -220,8 +220,13 @@ public static class CombatExecutionHostTests
         actor.AttackLeft = actor.AttackRight;
         Check(Pair(1000) == 13 && host.SettledWaitBudget(1000) == 0, "Wait once, before the next attack decision.");
         Check(Pair(1001, () => random.Next()) == 0, "A rolling attack may run again during this tick.");
+        Check(host.SettledWaitBudget(1001) == 0, "A roll blocks a retry in this tick.");
         Check(Pair(1002, () => actor.TrackingX++) == 0, "An actor moved after its pursuer chose a move.");
+        Check(host.SettledWaitBudget(1002) == 11 && host.SettledWaitBudget(1002) == 0,
+            "One matching response pass can wait once before the original decision deadline.");
         Check(Pair(1003, () => runtime.TargetIndices[0]++) == 0, "The target changed between passes.");
+        random.Next();
+        Check(host.SettledWaitBudget(1003) == 0, "A roll during the response pass prevents waiting.");
         runtime.TargetIndices[0]--;
         actor.TrackingX--;
         actor.AttackLeft++;
@@ -244,6 +249,13 @@ public static class CombatExecutionHostTests
         actor.MovementDeadline = 1011;
         Check(Pair(1009) == 1, "Manual idle updates the movement deadline even without a direction.");
         actor.ControlledBy = 0;
+        actor.ActionFlags = (int)CombatActionFlags.Moving;
+        actor.MovementDeadline = 1020;
+        Check(Pair(1010, () => actor.TrackingX++) == 0, "The first change allows one further comparison.");
+        actor.TrackingX++;
+        Check(host.SettledWaitBudget(1010) == 0 && host.SettledWaitBudget(1010) == 0,
+            "Repeated movement blocks all remaining waits in this tick.");
+        Check(Pair(1011) == 2, "A later tick takes a fresh pair of samples.");
 
         int Pair(uint time, Action? between = null)
         {

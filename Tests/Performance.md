@@ -693,6 +693,22 @@ Across all five runs the game thread allocated 214.22 MiB in 375.106 active seco
 
 Frame composition averaged 0.539 ms per logical frame. On the presentation side the mean copy took 0.126 ms, upload 0.164 ms and GPU execution 0.489 ms per Metal frame. Waiting for the GPU averaged 1.234 ms. These elapsed times can overlap and include waiting. They cannot be added to estimate process CPU usage.
 
+### Build 31, one more observation after a change
+
+The warm Windows replay measured 0.030 ms per frame for the entire HUD, including 0.0045 ms for bars. The 3,000 frames spent 90.7 ms on the HUD and 815.4 ms on the scene draw queue. The HUD still draws every logical frame.
+
+In the build 30 replay, a diagnostic classified repeated polls by the first reason the loop declined to wait in that millisecond. At 48 and 160 passes per awake ms, a random roll accounted for 55.3% and 54.6% of these polls. An actor change accounted for 11.2% and 9.3%. Allowing waits during automated jumps in a separate experiment saved only 0.34% and 0.74% of all passes. Jump checks stay in place.
+
+Previously an actor moving or changing target between the two observations prevented waiting for the rest of that millisecond. Build 31 gives earlier actors one response pass. A changed snapshot replaces the actor observations once. The camera position and random call count keep their original reference values. Waiting still requires a stable pair, an unchanged camera and random count, and all existing timing and action checks. Any further change rules out waiting for the remainder of this millisecond.
+
+| Passes per awake ms | Build 30 passes | Build 31 passes | Reduction | RNG calls, both |
+| ---: | ---: | ---: | ---: | ---: |
+| 48 | 2,078,263 | 1,987,146 | 4.38% | 1,300,145 |
+| 160 | 6,456,181 | 6,197,786 | 4.00% | 4,312,486 |
+| 540 | 22,909,425 | 21,827,727 | 4.72% | 13,819,905 |
+
+All three 75-second EBAT916 replays retained the same frame and actor hashes, with first HP loss at 2.925 s. Ten further 20-second replays sampled state every simulated millisecond at eight passes per awake ms. Automated and scripted manual input each matched the previous reference for seeds 1, 7, 42, 123 and 903. The device determines the actual number of passes per millisecond, so the table alone cannot establish a CPU or battery gain.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
