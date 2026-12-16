@@ -370,6 +370,22 @@ Build 22 ran 25,132,637 combat passes. Music updates took 20.27% of sampled elap
 
 In a separate Windows experiment, a fixed clock drove EBAT916 for 75 simulated seconds with silent audio. Reusing jump forecast state reduced allocation outside drawing from 240,129,400 to 58,641,432 bytes at 48 passes per awake millisecond and from 2,191,730,824 to 74,293,512 bytes at 540 passes. Each pair matched on the frame and actor digest, damage, random calls and logical frames. Both phone builds still use the original jump forecast.
 
+### Build 23 on iPhone 16, December 16
+
+Music and effects sounded normal. The two playback periods on track 22 made 45,934 synchronous queries for 13,377,408 state reads. The music share fell from 20.27% to 1.09% of sampled pass time. Process CPU averaged 68.62% of one core, with 23.16 ms per fresh frame. The latter was 23.07 ms in build 22. The test establishes the reduction in native queries. A reliable energy or frame pacing gain remains unproven.
+
+During 75.013 s the game completed 2,955 logical frames (39.39/s). One interval reached 50 ms. The longest of the 170 HP-loss intervals lasted 46 ms. The renderer submitted 2,218 fresh frames over 74.848 s (29.63/s), skipped 729 sequences and recorded 113 intervals over 50 ms. The slowest ten-second window produced 146 fresh frames. The 104 gaps over 50 ms between callbacks totalled 20.574 s and accounted for 716 skipped sequences. During the worst gap, 972.634 ms, the main thread ran for 1.926 ms as the game advanced from sequence 1,326 to 1,365.
+
+Actor updates occupied 60.30% of sampled pass time. This includes movement, projection, camera and animation along with decisions. The fight consumed 17,576,660 random draws compared with 10,491,275 in build 22. Keep the fixed-clock replay as the equivalence check.
+
+See the [checkpoints](Ios/iPhone16.benchmark23.csv), [renderer windows](Ios/iPhone16.build23.csv), [stage totals and peaks](Ios/iPhone16.frames23.csv), [main thread gaps](Ios/iPhone16.gaps23.csv) and [combat counters](Ios/iPhone16.combat23.csv).
+
+### Reusing jump forecast state
+
+The original airborne reach test allocated 112,640 bytes for 128 repeated misses in the Windows party test. After the first forecast each animation cursor reuses its own actor and cursor. The repeated misses allocate zero bytes. All 168 flying-target cases and 107 combat baseline rows still match.
+
+The final implementation replayed the Windows EBAT916 experiment above with 58,643,944 and 74,293,352 bytes outside drawing. At 540 passes per awake millisecond it ran 2,406,395 airborne forecasts, 3,000 logical frames and 13,819,915 random draws. Both cadences matched the original digests. This experiment measures allocation at fixed workloads. Device frame timing needs a separate run.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

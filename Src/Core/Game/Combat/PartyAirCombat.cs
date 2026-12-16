@@ -88,34 +88,32 @@ internal static class PartyAirCombat
     private static bool CanReachInJump(CombatActorImage image, CombatActorImage target, int attackIndex, uint now, uint opportunityInterval)
     {
         var a = image.State;
-        var preview = new CombatActorState
-        {
-            Active = a.Active,
-            Health = a.Health,
-            Team = a.Team,
-            Facing = a.Facing,
-            AnchorX = a.AnchorX,
-            AnchorY = a.AnchorY,
-            SpriteX = a.SpriteX,
-            SpriteY = a.SpriteY,
-            Depth = a.Depth,
-            JumpStage = a.JumpStage,
-            JumpOriginMotion = a.JumpOriginMotion,
-            JumpSequenceIndex = a.JumpSequenceIndex,
-            JumpX = a.JumpX,
-            JumpY = a.JumpY,
-            JumpRiseTicks = a.JumpRiseTicks,
-            HorizontalVelocity = a.HorizontalVelocity,
-            VerticalVelocity = a.VerticalVelocity,
-            MovementInterval = a.MovementInterval,
-            MovementDeadline = a.MovementDeadline,
-            JumpFrameInterval = a.JumpFrameInterval,
-            JumpAnimationDeadline = a.JumpAnimationDeadline,
-            Haste = a.Haste,
-            Slow = a.Slow
-        };
         var binding = image.Binding!;
-        var cursor = new CombatAnimationCursor(preview, binding.Info, binding.Assets);
+        var (preview, cursor) = image.Animation!.GetJumpPreview();
+        // Copy the live inputs on every pass. BindJumpSequence and BeginVariation reset both animation tracks.
+        preview.Active = a.Active;
+        preview.Health = a.Health;
+        preview.Team = a.Team;
+        preview.Facing = a.Facing;
+        preview.AnchorX = a.AnchorX;
+        preview.AnchorY = a.AnchorY;
+        preview.SpriteX = a.SpriteX;
+        preview.SpriteY = a.SpriteY;
+        preview.Depth = a.Depth;
+        preview.JumpStage = a.JumpStage;
+        preview.JumpOriginMotion = a.JumpOriginMotion;
+        preview.JumpSequenceIndex = a.JumpSequenceIndex;
+        preview.JumpX = a.JumpX;
+        preview.JumpY = a.JumpY;
+        preview.JumpRiseTicks = a.JumpRiseTicks;
+        preview.HorizontalVelocity = a.HorizontalVelocity;
+        preview.VerticalVelocity = a.VerticalVelocity;
+        preview.MovementInterval = a.MovementInterval;
+        preview.MovementDeadline = a.MovementDeadline;
+        preview.JumpFrameInterval = a.JumpFrameInterval;
+        preview.JumpAnimationDeadline = a.JumpAnimationDeadline;
+        preview.Haste = a.Haste;
+        preview.Slow = a.Slow;
         cursor.BindJumpSequence(a.JumpSequenceIndex, false);
         preview.JumpFrameIndex = a.JumpFrameIndex;
         cursor.BeginVariation(attackIndex, now);

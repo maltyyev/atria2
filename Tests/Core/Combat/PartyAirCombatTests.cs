@@ -24,6 +24,7 @@ public static class PartyAirCombatTests
         var (runtime, state) = PartySpellTests.Fixture(root);
         var enemy = runtime.Actors[0];
         int jumps = 0, upwardMoves = 0, hits = 0;
+        bool checkedForecast = false;
         var catalog = new MoveCatalog(root);
         foreach (var (type, resource) in new[] { (19, "21.inf"), (45, "47.inf") })
         {
@@ -88,6 +89,15 @@ public static class PartyAirCombatTests
                             bool reachable = false;
                             for (uint now = 10 + cadence; now <= 4000; now += cadence)
                             {
+                                if (!checkedForecast && a.JumpStage is 16 or 17 && a.Motion == (int)CombatMotionKind.Idle
+                                    && a.Depth - a.SpriteY - ally.Animation.CurrentSprite.Height >= 16
+                                    && (a.ActionFlags & (int)CombatActionFlags.CanChain) != 0
+                                    && info.Attacks.Skip(info.FirstVariation).Take(info.VariationEnd - info.FirstVariation)
+                                        .Any(attack => attack.RequiredFlags == a.ActionFlags))
+                                {
+                                    CheckRepeatedForecast(ally, enemy, now, cadence);
+                                    checkedForecast = true;
+                                }
                                 PartyAirCombat.TryAct(ally, enemy, now, cadence);
                                 ally.Animation.RebindFromFrameCounter();
                                 CombatSpriteProjection.Update(a, info.Type, ally.Animation.CurrentFrame, ally.Animation.CurrentSprite);
@@ -109,12 +119,28 @@ public static class PartyAirCombatTests
             }
         }
         Check(jumps > 0 && upwardMoves > 0, "both jumping and upward attacks exercised");
+        Check(checkedForecast, "no airborne forecast exercised");
         var actor = runtime.Actors[runtime.Scene.PartyStartIndex];
         enemy.State.Motion = 11;
         enemy.State.JumpStage = 0;
         Check(!PartyAirCombat.IsAirborne(enemy), "grounded reaction is not treated as flying");
         Check(!PartyAirCombat.TryAct(actor, enemy, 5000, 20), "grounded targets keep ordinary AI");
         return $"Air combat PASS: {hits} actual flying-target hitbox scenarios; {jumps} jumps, {upwardMoves} upward moves, both facings, forms1/5, all playable allies,10/20/33ms opportunities.";
+    }
+
+    /// Remove the target's hurtbox for repeated misses, then let the same jump continue against the real target.
+    private static void CheckRepeatedForecast(CombatActorImage ally, CombatActorImage enemy, uint now, uint cadence)
+    {
+        short right = enemy.State.HurtRight;
+        enemy.State.HurtRight = enemy.State.HurtLeft;
+        PartyAirCombat.TryAct(ally, enemy, now, cadence);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 128; i++)
+            PartyAirCombat.TryAct(ally, enemy, now, cadence);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        enemy.State.HurtRight = right;
+        Check(allocated == 0, $"repeated jump forecasts allocated {allocated} bytes");
+        Check(ally.State.Motion == (int)CombatMotionKind.Idle, "forecast changed the live motion on a miss");
     }
 
     private static void Project(CombatActorImage image)

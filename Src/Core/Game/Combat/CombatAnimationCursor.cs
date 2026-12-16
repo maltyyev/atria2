@@ -14,6 +14,18 @@ public sealed class CombatAnimationCursor(CombatActorState actor, CombatInfoChar
     private int auxiliarySequence = -1;
     private SpriteFrame? displayedSprite;
     private AnimationFrame? frameOverride;
+    private (CombatActorState State, CombatAnimationCursor Cursor)? jumpPreview;
+
+    /// <summary>A jump forecast shares this animation's assets but advances its own actor and frames.</summary>
+    internal (CombatActorState State, CombatAnimationCursor Cursor) GetJumpPreview()
+    {
+        if (jumpPreview is { } preview) return preview;
+        var state = new CombatActorState();
+        var created = (state, new CombatAnimationCursor(state, info, assets));
+        jumpPreview = created;
+        return created;
+    }
+
     public int SequenceIndex => sequence;
     public CombatInfoCharacter Info => info;
     public int BoundFrameIndex => boundFrame;
