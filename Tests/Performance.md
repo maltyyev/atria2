@@ -354,6 +354,22 @@ Repeat the build 21 benchmark on the same iPhone. The diagnostic host observes t
 
 For the longest gaps, check whether one wait covers most of the interval, the loop keeps turning without drawing, or the main thread spends substantial CPU time outside drawing. Long gaps with little CPU time and few recorded waits need a blocking or scheduling trace. Compare both runs against the build 21 range before changing the simulation.
 
+### Build 22 on iPhone 16, December 16
+
+One complete run produced 2,959 logical frames in 75.015 s (39.45/s). The renderer submitted 2,313 fresh frames in 74.937 s (30.87/s), skipped 640 sequences and used 23.07 ms of process CPU per fresh frame (71.21% of one core). The eight windows ranged from 23.82 to 36.00 fresh frames/s. The game thread recorded no intervals over 50 ms. The longest of the 260 intervals with HP loss took 46 ms.
+
+The renderer recorded 97 intervals over 50 ms between fresh frames. Separately, 89 gaps over 50 ms between draw callbacks accounted for 17.848 s and 627 skipped sequences. During these gaps, the main thread used 52.619 ms of CPU time. Paired run loop waits covered 722.881 ms. Layout ran five times for a total of 151 microseconds. The longest gap, from sequence 288 to 327, took 980.692 ms with 1.552 ms of main thread CPU time, no paired wait and no layout. The following draw spent 1.106 ms waiting for completion. A stall outside the renderer explains this interval. These counters cannot identify which call blocked or whether the OS delayed the thread.
+
+The combat thread allocated 785.57 MiB and observed 185 generation-zero collections. Peak RSS was 367.70 MiB. The thermal state stayed nominal. The number and timing of hits varied between runs, so the higher fresh frame rate compared with build 21 needs a repeat.
+
+Data for this run include [checkpoints](Ios/iPhone16.benchmark22.csv), [renderer windows](Ios/iPhone16.build22.csv), [stage totals and peaks](Ios/iPhone16.frames22.csv), [main thread gaps](Ios/iPhone16.gaps22.csv) and [combat counters](Ios/iPhone16.combat22.csv). Each FrameLoop row covers the entire window, including its FrameGap rows.
+
+### Build 23 music polling experiment
+
+Build 22 ran 25,132,637 combat passes. Music updates took 20.27% of sampled elapsed time across the measured pass stages. This percentage includes waits. The iOS transport synchronously enters the audio queue for each playback query. Build 23 reuses a positive result for the same track within one millisecond. Track changes, stopping and snapshot capture invalidate the result. Negative responses stay uncached. Compare MusicPoll reads and queries, passes per second, fresh frame intervals, audio continuity and process CPU. Faster polling can increase the number of passes, so fewer queries alone do not establish a CPU saving.
+
+In a separate Windows experiment, a fixed clock drove EBAT916 for 75 simulated seconds with silent audio. Reusing jump forecast state reduced allocation outside drawing from 240,129,400 to 58,641,432 bytes at 48 passes per awake millisecond and from 2,191,730,824 to 74,293,512 bytes at 540 passes. Each pair matched on the frame and actor digest, damage, random calls and logical frames. Both phone builds still use the original jump forecast.
+
 ## Optimization plan
 
 1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.

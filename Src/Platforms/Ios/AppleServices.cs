@@ -96,9 +96,39 @@ public sealed class AppleMusic(string directory) : IFileMusicTransport, IDisposa
     private long handle;
     private int track;
     private float volume = 1;
-    public MusicPlaybackState State => handle != 0 && AppleNative.MusicCommand(handle, (int)SoundCommand.IsPlaying, 0) == 1
-        ? MusicPlaybackState.Playing : MusicPlaybackState.Stopped;
-    public int CapturePlayingTrack() => State == MusicPlaybackState.Playing ? track : 0;
+    private long playingAt = -1;
+#if ATRIA_FRAME_STATS
+    private long reads, queries;
+#endif
+
+    /// The combat loop can request the same track hundreds of times per millisecond.
+    public MusicPlaybackState State
+    {
+        get
+        {
+            if (handle == 0) return MusicPlaybackState.Stopped;
+#if ATRIA_FRAME_STATS
+            reads++;
+#endif
+            long now = Environment.TickCount64;
+            if (playingAt == now) return MusicPlaybackState.Playing;
+#if ATRIA_FRAME_STATS
+            queries++;
+#endif
+            if (AppleNative.MusicCommand(handle, (int)SoundCommand.IsPlaying, 0) != 1)
+                return MusicPlaybackState.Stopped;
+            playingAt = now;
+            return MusicPlaybackState.Playing;
+        }
+    }
+
+    /// Save and restore decisions always use a fresh read of the current player.
+    public int CapturePlayingTrack()
+    {
+        playingAt = -1;
+        return State == MusicPlaybackState.Playing ? track : 0;
+    }
+
     public void ValidateTrack(int logicalTrack) { using var file = File.OpenRead(catalog.GetPath(logicalTrack)); _ = PcmWaveInfo.Read(file); }
     public void Play(int logicalTrack)
     {
@@ -117,6 +147,11 @@ public sealed class AppleMusic(string directory) : IFileMusicTransport, IDisposa
     public void Stop()
     {
         if (handle != 0) AppleNative.MusicCommand(handle, (int)SoundCommand.Release, 0);
+#if ATRIA_FRAME_STATS
+        if (reads > 0) Console.WriteLine($"MusicPoll track={track} reads={reads} queries={queries}.");
+        reads = queries = 0;
+#endif
+        playingAt = -1;
         handle = 0;
         track = 0;
     }
