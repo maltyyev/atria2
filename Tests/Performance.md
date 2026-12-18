@@ -1,6 +1,8 @@
 # Performance checks
 
-See the [current optimization plan](OptimizationPlan.md) for priorities, comparison runs and acceptance criteria.
+[Current plan](OptimizationPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
+
+This is a chronological measurement log. Read each result with its build, scenario, units and instrumentation. The [acceptance criteria](OptimizationPlan.md#как-принимаем-изменения) describe future checks. A measured frame submission, a simulation step and an iteration of the old outer loop count different work.
 
 ## Combat
 
@@ -931,6 +933,6 @@ The perceived tempo alone cannot establish equivalent combat mechanics.
 
 ## Optimization plan
 
-The [third plan](OptimizationPlan.md) combines the original performance work with the combat timing experiments through build 33. It tracks remaining checks across the game, including unplugged battery use and removal of the temporary benchmark.
+The [third plan](OptimizationPlan.md) combines the original performance work with the combat timing experiments through build 33. Its [twelve stages](OptimizationPlan.md#порядок-работы) separate simulation ownership, scheduling, input, collision and presentation from a later change to AI tactics. They include unplugged battery tests and removal of the temporary benchmark. The proposed coordinator and AI are outside the measurements above.
 
 Build 16 remains the historical reference for live combat profiling. For the next rendering experiment use build 33 B at identical simulation times. Compare gameplay separately with A before changing the default.
