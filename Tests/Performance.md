@@ -1,5 +1,7 @@
 # Performance checks
 
+See the [current optimization plan](OptimizationPlan.md) for priorities, comparison runs and acceptance criteria.
+
 ## Combat
 
 From the repository root in PowerShell, run the Release build with the original game data.
@@ -929,8 +931,6 @@ The perceived tempo alone cannot establish equivalent combat mechanics.
 
 ## Optimization plan
 
-1. **Measure the combat loop.** Use build 16 as the timing reference. Sample the cost of input, music, actor updates, hit detection, composition, frame copying and waiting. Record the requested and actual wait and the reason a wait ended. Aggregate counters per window and check diagnostic overhead against an uninstrumented run.
-2. **Reduce repeated work.** Check repeated input and music queries and unchanged HUD elements first. Preserve short taps, held input, audio timing, actor order and random calls. Measure the sequential result before evaluating parallel work.
-3. **Compare rendering options.** Profile CPU preparation, texture uploads and GPU completion separately. Check background animation and frame composition for work the GPU can handle without changing the picture.
-4. **Investigate multithreading.** Start with one measured bottleneck. Compare sequential resource decoding with a bounded background worker, then consider independent background preparation or saving immutable snapshots. Measure queue delay, copying, contention, memory pressure and cancellation during scene changes and suspension. Keep input ordering, AI, random state, hit resolution and scripts on the simulation thread. Increase worker count only while measurements show a benefit.
-5. **Verify each candidate.** Repeat matching fights and idle scenes at least three times per variant on the same phone, alternating variants. Compare CPU time per frame, fresh FPS, p95/p99, long intervals per minute, input latency, memory and thermal state. Measure energy separately during longer unplugged sessions under matched conditions. Keep a change only if the gain exceeds run-to-run variation and frame pacing, action timing, audio and visuals hold up. Run the fixed-clock combat reference, opening-hit timing probes, save/load and suspend/resume checks. Recheck Windows and Xbox for shared changes.
+The [third plan](OptimizationPlan.md) combines the original performance work with the combat timing experiments through build 33. It tracks remaining checks across the game, including unplugged battery use and removal of the temporary benchmark.
+
+Build 16 remains the historical reference for live combat profiling. For the next rendering experiment use build 33 B at identical simulation times. Compare gameplay separately with A before changing the default.
