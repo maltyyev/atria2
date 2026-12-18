@@ -936,3 +936,23 @@ The perceived tempo alone cannot establish equivalent combat mechanics.
 The [third plan](OptimizationPlan.md) combines the original performance work with the combat timing experiments through build 33. Its [twelve stages](OptimizationPlan.md#порядок-работы) separate simulation ownership, scheduling, input, collision and presentation from a later change to AI tactics. They include unplugged battery tests and removal of the temporary benchmark. The proposed coordinator and AI are outside the measurements above.
 
 Build 16 remains the historical reference for live combat profiling. For the next rendering experiment use build 33 B at identical simulation times. Compare gameplay separately with A before changing the default.
+
+## Build 34 unplugged reference protocol
+
+AtriaProbe 0.19.2-ios.24 (bundle 34) keeps build 33 combat, the diagnostic A/B switch and the 75-second fixture. The application package passed ARM64 verification including 130 resources. The phone reported build 34 after installation. The Windows-hosted iOS check used the **packaged** assets directory and reached a 1920×1080 town after starting a game. It uses silent substitutes for device audio and movies.
+
+In a build with `ATRIA_FRAME_STATS=1`, [GameScreen](../Src/Hosts/Ios/Swift/Sources/AtriaProbe/GameScreen.swift) reports changes in foreground activity and battery source to [FrameStatistics](../Src/Platforms/Ios/Swift/Sources/AtriaProbe/FrameStatistics.swift). It samples on the main actor at start, stop, power-source changes and the end of existing frame windows (roughly ten seconds, or on scene or size changes after at least one second). There is no power timer or per-frame battery query. The host restores battery monitoring if it enabled it. Display brightness, volume and Low Power Mode are read only.
+
+- Disconnect all chargers before launch. Select B, leave the menu alone for about a minute, then play normally from a save for a total of about 30 minutes. Include dialogue, the village, map, inn, combat and XP distribution. Keep the same route and comparable brightness, audio route, volume, power mode, starting battery level and thermal conditions for the next comparison. Keep the benchmark separate.
+- Save progress, background the app while still unplugged, return, then reconnect. Read the host log with [Read-Logs.py](../Build/Ios/Read-Logs.py). Keep private logs under the ignored staging directory. Use the last valid sample before suspension if the process was terminated.
+- Order `PowerStats` by monotonic `tickMs` within a launch. Window reports are written asynchronously. Group by launch and positive `segment`. The events are `start`, `window`, `source` and `stop`. The same discharge may span multiple scenes. A stopped, unknown or externally powered interval must never bridge two segments. State raw values are 0 unknown, 1 unplugged, 2 charging and 3 full. A missing battery level or screen brightness is logged as −1. Segment 0 is excluded.
+- [BatteryRun](../Src/Platforms/Ios/Swift/Sources/AtriaProbe/BatteryRun.swift) reports elapsed `unpluggedMs`, initial `startPct`, current `batteryPct` and signed `dropPp` in percentage points. Use the last reading for a segment. Summing cumulative drops would count the same charge many times. For a sufficiently long run, compute points per hour as `dropPp × 3600000 / unpluggedMs`. Keep upward corrections. Short, flat or interrupted runs do not establish savings.
+- Compare ranges of `brightnessPct`, system output `volumePct`, `lowPower` and the thermal state in `FrameStats`. These are system snapshots. They cannot measure speaker loudness, panel luminance, individual app energy or sub-window changes. The [battery level](https://developer.apple.com/documentation/uikit/uidevice/batterylevel) is the system estimate for the whole phone. Extra printed decimals do not increase its resolution. Repeat or extend the run if a single battery step would change the conclusion.
+- Use summed `cpuMs` divided by summed `ms` for process CPU in single-core units and summed `new` per measured second for distinct frame submissions. A window percentile describes that window only. A static scene can legitimately have few fresh frames.
+
+The [Swift fixture](Ios/BatteryRunChecks.swift) checks a 30-minute discharge, a charger, missing readings, upward correction and suspend/resume. Run it with the staged Swift toolchain on Linux.
+
+```sh
+swiftc -lm -D ATRIA_FRAME_STATS Src/Platforms/Ios/Swift/Sources/AtriaProbe/BatteryRun.swift Tests/Ios/BatteryRunChecks.swift -o /tmp/atria-battery-checks
+/tmp/atria-battery-checks
+```

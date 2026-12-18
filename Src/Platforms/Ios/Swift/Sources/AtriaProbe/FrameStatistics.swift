@@ -3,6 +3,8 @@ import CoreFoundation
 import Darwin
 import Foundation
 import QuartzCore
+import UIKit
+import AVFoundation
 
 /// Diagnostic builds only. Measure completed Metal work and distinct Core submissions separately.
 @MainActor final class FrameStatistics {
@@ -18,6 +20,49 @@ import QuartzCore
     private var observers: [CFRunLoopObserver] = []
     private var main = MainLoopInterval()
     private var lastThreadCPU: UInt64 = 0
+    private var battery = BatteryRun()
+    private weak var screen: UIScreen?
+    private var monitoring = false
+    private var enabledHere = false
+
+    /// Focus changes delimit the measurement even if no Metal frame is pending.
+    func setActive(_ active: Bool, screen: UIScreen?) {
+        if let screen { self.screen = screen }
+        guard active != monitoring else { return }
+        let device = UIDevice.current
+        if active {
+            enabledHere = !device.isBatteryMonitoringEnabled
+            if enabledHere { device.isBatteryMonitoringEnabled = true }
+            monitoring = true
+            logPower("start")
+        } else {
+            finish()
+            logPower("stop")
+            monitoring = false
+            battery.suspend()
+            if enabledHere { device.isBatteryMonitoringEnabled = false }
+        }
+    }
+
+    /// Read system settings on the main actor. Only immutable log text crosses to the writer.
+    func powerSnapshot(_ reason: String) -> String? {
+        guard monitoring else { return nil }
+        let device = UIDevice.current
+        let state = device.batteryState
+        let level = device.batteryLevel
+        let now = CACurrentMediaTime()
+        let run = battery.sample(at: now, level: level, unplugged: state == .unplugged)
+        let pct = (0...1).contains(level) ? level * 100 : -1
+        let brightness = screen.map { $0.brightness * 100 } ?? -1
+        let output = AVAudioSession.sharedInstance().outputVolume * 100
+        return "PowerStats event=\(reason) scene=\(scene) tickMs=\(Int(now * 1000))"
+            + " batteryPct=\(pct) state=\(state.rawValue) brightnessPct=\(brightness)"
+            + " volumePct=\(output) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) \(run)"
+    }
+
+    func logPower(_ reason: String) {
+        if let line = powerSnapshot(reason) { AppLog.write(line) }
+    }
 
     /// Observe only existing wakeups. Bracket the wait after other work and before wake handlers.
     private func observeMainLoop() {
@@ -115,8 +160,9 @@ import QuartzCore
                 + " p50ms=\(percentile(50)) p95ms=\(percentile(95)) p99ms=\(percentile(99))"
                 + " maxMs=\(intervals.last ?? 0) over50=\(intervals.filter { $0 > 50 }.count)"
                 + " cpuMs=\(Int(cpu * 1000)) peakRSS=\(peak) thermal=\(thermal)"
+            let power = powerSnapshot("window").map { "\n" + $0 } ?? ""
             DispatchQueue.global(qos: .utility).async { [paths] in
-                AppLog.write(report + "\n" + paths.summary)
+                AppLog.write(report + "\n" + paths.summary + power)
             }
         }
         intervals.removeAll(keepingCapacity: true)

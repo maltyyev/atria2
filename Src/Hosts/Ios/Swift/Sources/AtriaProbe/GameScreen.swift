@@ -519,6 +519,12 @@ struct GameScreen: UIViewControllerRepresentable {
 
     private func observeLifecycle() {
         let center = NotificationCenter.default
+#if ATRIA_FRAME_STATS
+        observers.append(center.addObserver(forName: UIDevice.batteryStateDidChangeNotification,
+                                            object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderer?.stats.logPower("source") }
+        })
+#endif
         observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 AppLog.write("Application inactive.")
@@ -577,7 +583,7 @@ struct GameScreen: UIViewControllerRepresentable {
         else { session.suspend(owner: sessionOwner) }
         renderer?.view.isPaused = !active
 #if ATRIA_FRAME_STATS
-        if !active { renderer?.stats.finish() }
+        renderer?.stats.setActive(active, screen: view.window?.windowScene?.screen)
 #endif
         AppleMovies.focus(active)
     }
@@ -618,7 +624,7 @@ struct GameScreen: UIViewControllerRepresentable {
         observers.removeAll()
         renderer?.view.isPaused = true
 #if ATRIA_FRAME_STATS
-        renderer?.stats.finish()
+        renderer?.stats.setActive(false, screen: nil)
 #endif
         if session.stop(owner: sessionOwner) {
             AppleAudio.setActive(false)
