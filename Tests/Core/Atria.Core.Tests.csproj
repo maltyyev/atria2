@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Atria.Core.Tests</AssemblyName>
     <RootNamespace>Tests.Core</RootNamespace>
+    <DefineConstants Condition="'$(ATRIA_FRAME_STATS)' == '1'">$(DefineConstants);ATRIA_FRAME_STATS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Src/Core/Atria.Core.csproj" />

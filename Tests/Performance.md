@@ -956,3 +956,50 @@ The [Swift fixture](Ios/BatteryRunChecks.swift) checks a 30-minute discharge, a 
 swiftc -lm -D ATRIA_FRAME_STATS Src/Platforms/Ios/Swift/Sources/AtriaProbe/BatteryRun.swift Tests/Ios/BatteryRunChecks.swift -o /tmp/atria-battery-checks
 /tmp/atria-battery-checks
 ```
+
+## PC replay of build 33 B
+
+The production C# code and assets at the start of this test matched `50cfaea`. The source of A before the timing switch is tagged `combat-before-rewrite-ios31` at `7444a46`. [Build 33's five device runs](Ios/iPhone16.combat33.csv) remain the reference for perceived tempo and CPU. They contain aggregates. The [recording](Core/Combat/Build33B.samples.csv) is a Windows capture at the existing host boundary with scripted controls. It cannot reconstruct touches from those five device logs.
+
+### Combat step contract
+
+1. [RunPendingBattle](../Src/Core/Runtime/GameSession.Combat.cs) owns the pending flag, reentry guard, region, pre-battle autosave, encounter seed and selection. It binds the selected party before creating the separate battle RNG. Keep this code outside both test drivers. Each driver gets its own party, assets, input history, clock, sound sink and RNG. The comparison boundary is the construction of [CombatExecutionHost](../Src/Core/Game/Combat/CombatExecutionHost.cs) in [CombatReplay.Open](Core/Combat/CombatReplay.cs).
+2. On a focused B session with input waiting available, an early wake preserves the edge and waits again. A due pass pumps input and music, samples the clock once, expires due status banks and starts the input sample. Held and edge queries consume the supplied control state in legacy call order. The initial deadline is the starting clock. [CombatRenderSchedule](../Src/Core/Game/Combat/CombatRenderSchedule.cs) advances by alternating 12 and 13 ms. Lateness of at least 25 ms rebases to the actual sample before adding the interval. No invented catch-up steps.
+3. [CombatSerialCoordinator](../Src/Core/Game/Combat/CombatSerialCoordinator.cs) checks active global magic once. A spell already running skips both actor work and hits. Otherwise actors run in order, including pending waves and decisions. A nonzero actor result terminates immediately, before hits, debug keys or drawing. If an actor started global magic on a continuing pass, the hit scan still runs. The original melee, projectile and magic tests retain the current rectangles.
+4. A continuing pass processes held debug keys. When due, it checks the pause toggle, composes **stateful** visuals, handles frame input and presents the cache. It updates the serial and deadline last. A frozen iteration reuses the last sampled time, with no outer pump, expiry, actor or hit pass. Even the iteration that clears pause finishes rendering. A separate cached presentation cannot advance effects or consume input. Background suspension is independent of native pause.
+5. The observable result includes the updated world and RNG, actor counts and result, hit effects, HP and mana, sound order, scene and particle state, serial, deadlines and image. After terminal return, the session handles fixed rewards, XP, audio and resource disposal. [CompleteBattleReturn](../Src/Core/Runtime/GameSession.CombatReturn.cs) finalizes stats for both codes 1 and 2 and applies script and world restoration. A time-limited test does not synthesize a victory or run the award pipeline.
+
+### Repeat and diagnose
+
+Use PowerShell from the repository root with the same assets. The two worlds start independently. Each sampled opportunity compares dispatch results, next deadline, RNG state and call count, ordered sound IDs, globals, targets, actor records, command and animation cursors, sampled scene and particle fields and all cached pixels. A difference stops the pair with step, clock, first detected mismatch, random cursors, deadlines, up to five samples and four preceding leader markers. Actor failures include the slot and command, sequence, frame and deadline on both sides. A record offset refers to [CombatActorCodec](../Src/Core/Resources/CombatActorCodec.cs). The checkpoint is **after dispatch**. It cannot identify an internal event that left no observable difference. Buffered audio uses load-order IDs and raw waves use length. These checks do not establish audible parity.
+
+```powershell
+dotnet build Tests/Core/Atria.Core.Tests.csproj -c Release -m:1 -p:ATRIA_FRAME_STATS=1
+if ($LASTEXITCODE) { throw 'Build failed' }
+$test = 'Tests/Core/bin/Release/net10.0/Atria.Core.Tests.dll'
+$rows = dotnet $test Assets/Game --replay-combat-b Tests/Core/Combat/Build33B.samples.csv
+if ($LASTEXITCODE) { throw 'Replay failed' }
+$expected = Get-Content Tests/Core/Combat/Build33B.expected.txt
+if (Compare-Object -CaseSensitive -SyncWindow 0 $expected $rows) { throw 'Baseline changed' }
+```
+
+For a **new** capture write `dotnet $test Assets/Game --record-combat-b` to a separate CSV. Recording uses a real stopwatch and waits, replay uses only the supplied times. The start is 1000 ms, the encounter seed is 123 and the battle seed is 1839214261. The 5,974 rows end at +75,002 ms, with 143 repeated times and a longest gap of 179 ms. Preserve row order even for equal timestamps. A row gives the elapsed milliseconds, held binding index (−1 released, 4 attack, 5 jump) and both signed joystick axes. Manual playback includes 52 attack presses and 26 jump presses, with releases implicit in successive samples. Automatic playback consumes the same clock with neutral controls. The recording covers sampled state, including simulated stick changes. It has no record of physical input transitions between samples.
+
+| Independent pair | Steps | End ms | Passes gated by global magic | Leader airborne samples | Sound commands | Battle RNG calls |
+|---|---:|---:|---:|---:|---:|---:|
+| SBATTL02, two starting heroes, manual | 1,174 | 15,002 | 92 | 0 | 53 | 1,994 |
+| EBAT916, manual | 5,974 | 75,002 | 1,011 | 212 | 962 | 6,063 |
+| EBAT916, automatic | 5,974 | 75,002 | 1,012 | 130 | 1,069 | 6,722 |
+| EBAT916, forced spell and delayed wave | 934 | 12,002 | 324 | 0 | 181 | 839 |
+
+All four pairs matched. The last fixture requests effect 106 at sample index 10 and sets spawn condition 7 on slot zero. The wave cannot activate until the absolute clock exceeds 6000 ms. [Expected SHA-256 digests](Core/Combat/Build33B.expected.txt) cover the selected initial and per-step state, sound order and all produced images. Both sides currently run the same legacy path. The saved digests also catch changes common to both sides. To evaluate a replacement, keep the left side unchanged and replace only the right driver. Preserve the same input samples and seeds. No claim of equivalence with A or independence from display cadence follows from this test.
+
+Negative control during verification temporarily subtracted one HP from the second SBATTL02 world immediately after dispatch at zero-based step 20. The comparator stopped at +427 ms on slot 11 with 208 versus 207 HP, sequence 0, bound frame 2 and zero RNG calls in both worlds. Removing the injected difference restored all four reference digests.
+
+The existing [early-exit tests](Core/Combat/CombatSchedulingTests.cs), [real host tests](Core/Combat/CombatExecutionHostTests.cs), [wave tests](Core/Combat/WaveManaTests.cs), 168 air-attack checks and [107 SBATTL02 rows](Core/Combat/SBATTL02.baseline.csv) still pass. The older burst experiment is separate and needs a known pass count.
+
+### Cost of Core diagnostics
+
+[Ten alternating pairs on Windows](Core/Combat/Build34.cost.csv) used Release builds of the same test project with `-p:ATRIA_FRAME_STATS=0` and `=1`. Save each output directory separately and run `dotnet <path-to-Atria.Core.Tests.dll> Assets/Game --combat-cost` in fresh processes with `DOTNET_TieredCompilation=0`. Reverse the order every pair. Each process warms up a different world for 600 steps and measures 3,001 opportunities over 75 simulated seconds, including time zero, with 25 ms increments in both binaries. The common schedule avoids changing the amount of work. This test has no real-time waiting, per-step verification or digest computation inside the timed loop.
+
+All 20 final images matched with 4,335 RNG calls. Median process CPU was 1,125.0 ms plain and 1,140.6 ms instrumented. Median **paired** change was +2.08%, ranging from −13.16% to +9.10%. Median wall times were 1,210.65 and 1,194.95 ms. Median calling-thread allocations were 36,052,728 and 36,052,832 bytes. The spread is too large to claim a precise small effect. These figures cover compiled Core diagnostics only. They exclude Swift, Metal, actual audio, phone logging and battery queries.

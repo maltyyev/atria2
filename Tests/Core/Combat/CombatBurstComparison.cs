@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Atria.Core.Contracts.Audio;
 using Atria.Core.Game.Combat;
 using Atria.Core.Game.Exploration;
@@ -15,7 +16,7 @@ namespace Tests.Core.Combat;
 /// <summary>Side-by-side EBAT916 replay. Only time, input and opportunity count cross into the experiment.</summary>
 internal static class CombatBurstComparison
 {
-    private const uint Start = 1000;
+    internal const uint Start = 1000;
 
     internal static void Run(string root, uint seed, int passes, int seconds, bool automatic)
     {
@@ -121,49 +122,88 @@ internal static class CombatBurstComparison
     }
 
     /// <summary>Check more state than the proposed stopping rule uses, outside the measured region.</summary>
-    private static void Verify(Trial a, Trial b, CombatExecutionRuntime left, CombatExecutionRuntime right)
+    internal static void Verify(Trial a, Trial b, CombatExecutionRuntime left, CombatExecutionRuntime right)
     {
         void Fail(string field) => throw new InvalidDataException($"{field} mismatch at {a.Now - Start} ms.");
         if (a.Random.CaptureRuntime() != b.Random.CaptureRuntime()) Fail("RNG");
-        if (!a.Audio.SequenceEqual(b.Audio)) Fail("Sound commands");
+        if (!a.Audio.SequenceEqual(b.Audio)) Fail($"Sound commands [{string.Join(',', a.Audio)}] vs [{string.Join(',', b.Audio)}]");
         a.Audio.Clear();
         b.Audio.Clear();
-        if (!a.Party.Globals.AsSpan().SequenceEqual(b.Party.Globals)) Fail("Globals");
-        if (!left.Runtime.TargetIndices.AsSpan().SequenceEqual(right.Runtime.TargetIndices)) Fail("Targets");
-        if (left.Camera.Primary.X != right.Camera.Primary.X || left.Camera.Primary.Y != right.Camera.Primary.Y ||
-            left.Frames.EncounterCounter != right.Frames.EncounterCounter ||
-            left.Frames.EmptyPassCounter != right.Frames.EmptyPassCounter ||
-            left.Frames.Shake.Amplitude != right.Frames.Shake.Amplitude ||
-            left.Frames.Shake.Phase != right.Frames.Shake.Phase ||
-            left.Frames.Shake.Remaining != right.Frames.Shake.Remaining ||
-            left.GlobalEffectBusy != right.GlobalEffectBusy || left.Particles.NextSlot != right.Particles.NextSlot ||
-            !CombatStatusCodec.Encode(left.Magic.GlobalStatus).AsSpan().SequenceEqual(CombatStatusCodec.Encode(right.Magic.GlobalStatus)))
-            Fail("Scene");
+        int global = a.Party.Globals.AsSpan().CommonPrefixLength(b.Party.Globals);
+        if (global != a.Party.Globals.Length) Fail($"Globals[{global}]");
+        int target = left.Runtime.TargetIndices.AsSpan().CommonPrefixLength(right.Runtime.TargetIndices);
+        if (target != left.Runtime.TargetIndices.Length) Fail($"Target[{target}]");
+        void Match<T>(T expected, T actual, int slot = -1, [CallerArgumentExpression(nameof(expected))] string field = "")
+            where T : IEquatable<T>
+        {
+            if (!expected.Equals(actual))
+                Fail($"{(slot < 0 ? "Scene" : $"Particle {slot}")} {field}={expected}/{actual}");
+        }
+
+        Match(left.Camera.Primary.X, right.Camera.Primary.X);
+        Match(left.Camera.Primary.Y, right.Camera.Primary.Y);
+        Match(left.Frames.EncounterCounter, right.Frames.EncounterCounter);
+        Match(left.Frames.EmptyPassCounter, right.Frames.EmptyPassCounter);
+        Match(left.Frames.Shake.Amplitude, right.Frames.Shake.Amplitude);
+        Match(left.Frames.Shake.Phase, right.Frames.Shake.Phase);
+        Match(left.Frames.Shake.Remaining, right.Frames.Shake.Remaining);
+        Match(left.GlobalEffectBusy, right.GlobalEffectBusy);
+        Match(left.Particles.NextSlot, right.Particles.NextSlot);
+        Match(left.Runtime.NextStatusExpiry, right.Runtime.NextStatusExpiry);
+        if (!CombatStatusCodec.Encode(left.Magic.GlobalStatus).AsSpan().SequenceEqual(CombatStatusCodec.Encode(right.Magic.GlobalStatus)))
+            Fail("Global status");
         for (int i = 0; i < CombatParticleSystem.Capacity; i++)
         {
             var x = left.Particles.Slots[i];
             var y = right.Particles.Slots[i];
-            if ((x.Assets is null) != (y.Assets is null) || x.Kind != y.Kind ||
-                x.X != y.X || x.Y != y.Y || x.Depth != y.Depth || x.FrameIndex != y.FrameIndex ||
-                x.NextFrameTime != y.NextFrameTime || x.SequenceIndex != y.SequenceIndex ||
-                x.VelocityX != y.VelocityX || x.VelocityY != y.VelocityY ||
-                x.HitDelay != y.HitDelay || x.CompletedCycles != y.CompletedCycles)
-                Fail($"Particle {i}");
+            Match(x.Assets is null, y.Assets is null, i);
+            Match(x.ContainerAssets is null, y.ContainerAssets is null, i);
+            Match(x.Kind, y.Kind, i);
+            Match(x.X, y.X, i);
+            Match(x.Y, y.Y, i);
+            Match(x.Depth, y.Depth, i);
+            Match(x.FrameIndex, y.FrameIndex, i);
+            Match(x.NextFrameTime, y.NextFrameTime, i);
+            Match(x.SequenceIndex, y.SequenceIndex, i);
+            Match(x.VelocityX, y.VelocityX, i);
+            Match(x.VelocityY, y.VelocityY, i);
+            Match(x.HitDelay, y.HitDelay, i);
+            Match(x.CompletedCycles, y.CompletedCycles, i);
+            Match(x.Facing, y.Facing, i);
+            Match(x.SpriteX, y.SpriteX, i);
+            Match(x.SpriteY, y.SpriteY, i);
+            Match(x.AccelerationY, y.AccelerationY, i);
+            Match(x.FrameInterval, y.FrameInterval, i);
+            Match(x.DepthTolerance, y.DepthTolerance, i);
+            Match(x.ExpiryRule, y.ExpiryRule, i);
         }
         for (int i = 0; i < left.Runtime.Actors.Count; i++)
         {
             var x = left.Runtime.Actors[i];
             var y = right.Runtime.Actors[i];
-            if (x.CurrentCommandIndex != y.CurrentCommandIndex || x.ControlPlayer != y.ControlPlayer ||
-                left.Controller.Spells?.NextDecision(i) != right.Controller.Spells?.NextDecision(i) ||
-                x.Animation?.BoundFrameIndex != y.Animation?.BoundFrameIndex ||
-                !CombatActorCodec.Encode(x.State).AsSpan().SequenceEqual(CombatActorCodec.Encode(y.State)))
-                Fail($"Actor {i}");
+            string? field = x.CurrentCommandIndex != y.CurrentCommandIndex ? "command" :
+                x.ControlPlayer != y.ControlPlayer ? "player" :
+                left.Controller.Spells?.NextDecision(i) != right.Controller.Spells?.NextDecision(i) ? "spell deadline" :
+                x.Animation?.SequenceIndex != y.Animation?.SequenceIndex ? "sequence" :
+                x.Animation?.BoundFrameIndex != y.Animation?.BoundFrameIndex ? "marker" :
+                x.State.Health != y.State.Health ? "health" : x.State.Mana != y.State.Mana ? "mana" :
+                x.State.Motion != y.State.Motion ? "motion" : null;
+            var expected = CombatActorCodec.Encode(x.State);
+            var actual = CombatActorCodec.Encode(y.State);
+            int offset = expected.AsSpan().CommonPrefixLength(actual);
+            if (field == null && offset < expected.Length)
+                field = $"record[0x{offset:X}]={expected[offset]}/{actual[offset]}";
+            if (field != null)
+                Fail($"Actor {i} {field}, {Marker(x)} vs {Marker(y)}");
         }
     }
 
+    internal static string Marker(CombatActorImage actor) =>
+        $"command={actor.CurrentCommandIndex} animation={actor.Animation?.SequenceIndex}/{actor.Animation?.BoundFrameIndex} " +
+        $"due={actor.State.AnimationDeadline} hp={actor.State.Health} mana={actor.State.Mana}";
+
     /// <summary>Separate mutable party, input edges, resources and sound recorder for each simulation.</summary>
-    private sealed class Trial : ICombatPresentationHost, IDisposable
+    internal sealed class Trial : ICombatPresentationHost, IDisposable
     {
         public uint Now = Start;
         public int Key = -1;
@@ -174,12 +214,28 @@ internal static class CombatBurstComparison
         public readonly ControlBindings Bindings;
         public readonly CombatScanInput Input;
 
-        public Trial(string root, uint seed)
+        public Trial(string root, uint seed, bool scripted = false)
         {
             var items = ItemCatalog.Parse(File.ReadAllBytes(Path.Combine(root, "ATITEM.DAT")));
             Party = InitialGameState.Create(items, LegacyTextTables.ParseMessages(File.ReadAllBytes(Path.Combine(root, "TEXTmsg.dat"))));
             Bindings = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
             Input = new(scan => Key >= 0 && scan == Bindings[0, Key]);
+            int voice = 0;
+            CombatEntryRequest encounter = scripted ? new(FixedEncounterKind.Scripted, 2)
+                : new(FixedEncounterKind.Forced, 916);
+            Entry = new(root, encounter, new LegacyRandom(123), () => 123,
+                Start, _ => new Voice(Audio, ++voice), bytes => Audio.Add(bytes.Length));
+            if (scripted)
+            {
+                var initial = new CombatPartySelection(Party, 1);
+                foreach (var command in new[] { CombatSelectionInput.Toggle, CombatSelectionInput.Next,
+                             CombatSelectionInput.Toggle, CombatSelectionInput.Finish })
+                    initial.ApplyInput((_, key) => key == command, _ => { });
+                initial.Commit(Party);
+                Entry.BindSelectedParty(initial, 0, Start);
+                Random = Entry.CreateBattleRandom(seed);
+                return;
+            }
             for (int i = 0; i < Party.Heroes.Length; i++)
             {
                 var hero = Party.Heroes[i];
@@ -192,9 +248,6 @@ internal static class CombatBurstComparison
             var selected = new CombatPartySelection(Party, 1);
             selected.ApplyInput((_, action) => action == CombatSelectionInput.Finish, _ => { });
             selected.Commit(Party);
-            int voice = 0;
-            Entry = new(root, new(FixedEncounterKind.Forced, 916), new LegacyRandom(123), () => 123,
-                Start, _ => new Voice(Audio, ++voice), bytes => Audio.Add(bytes.Length));
             Entry.BindSelectedParty(selected, 6, Start);
             foreach (var image in Entry.Runtime.Actors)
             {

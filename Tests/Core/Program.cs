@@ -180,6 +180,23 @@ internal static class Program
 {
     private static void Main(string[] args)
     {
+#if ATRIA_FRAME_STATS
+        if (args is [var assets, "--record-combat-b"])
+        {
+            Combat.CombatReplay.Record(assets, Console.Out);
+            return;
+        }
+        if (args is [var replayAssets, "--replay-combat-b", var trace])
+        {
+            Combat.CombatReplay.Replay(replayAssets, trace);
+            return;
+        }
+#endif
+        if (args is [var costAssets, "--combat-cost"])
+        {
+            Combat.CombatReplay.Measure(costAssets);
+            return;
+        }
         if (args is [var root, "--combat-bursts", var seed, var passes, var seconds, "auto" or "manual"])
         {
             Combat.CombatBurstComparison.Run(root, uint.Parse(seed), int.Parse(passes), int.Parse(seconds), args[5] == "auto");
