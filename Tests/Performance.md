@@ -1003,3 +1003,56 @@ The existing [early-exit tests](Core/Combat/CombatSchedulingTests.cs), [real hos
 [Ten alternating pairs on Windows](Core/Combat/Build34.cost.csv) used Release builds of the same test project with `-p:ATRIA_FRAME_STATS=0` and `=1`. Save each output directory separately and run `dotnet <path-to-Atria.Core.Tests.dll> Assets/Game --combat-cost` in fresh processes with `DOTNET_TieredCompilation=0`. Reverse the order every pair. Each process warms up a different world for 600 steps and measures 3,001 opportunities over 75 simulated seconds, including time zero, with 25 ms increments in both binaries. The common schedule avoids changing the amount of work. This test has no real-time waiting, per-step verification or digest computation inside the timed loop.
 
 All 20 final images matched with 4,335 RNG calls. Median process CPU was 1,125.0 ms plain and 1,140.6 ms instrumented. Median **paired** change was +2.08%, ranging from −13.16% to +9.10%. Median wall times were 1,210.65 and 1,194.95 ms. Median calling-thread allocations were 36,052,728 and 36,052,832 bytes. The spread is too large to claim a precise small effect. These figures cover compiled Core diagnostics only. They exclude Swift, Metal, actual audio, phone logging and battery queries.
+
+## iPhone 16 build 34 ordinary play
+
+December 19, 2026. AtriaProbe 0.19.2-ios.24, iOS 27.2.1. One launch, normal campaign, eleven completed fights in B (12,500 µs target) and eleven post-battle autosaves. The current session recorded no fatal error. The independent error file contains an older settings exception from a different namespace. [GameExports](../Src/Hosts/Ios/GameExports.cs) rotates the session log on launch and writes the error file only on failure. The latter cannot be attributed to this run.
+
+[Power samples](Ios/iPhone16.power34.csv) · [Frame windows](Ios/iPhone16.build34.csv) · [Frame stages and peaks](Ios/iPhone16.frames34.csv) · [Main loop and sound](Ios/iPhone16.gaps34.csv) · [Combat counters](Ios/iPhone16.combat34.csv)
+
+Tables use relative time and zero-based window IDs. No device identifiers, absolute timestamps, save data or dialogue are included. The power table links each window to its segment, including combat windows named battle1 through battle11 in order. It rounds percentages to two decimals. The managed combat table omits benchmark-only fields. No exact per-fight elapsed timer was available. Its counts include intervals outside the Swift frame windows.
+
+### Battery and conditions
+
+All 268 samples reported unplugged power and Low Power Mode off. The recorded span was 2,060.109 s, including two short inactive gaps totalling about six seconds. Foreground time was 2,054.117 s. The last event was loss of focus in the main menu. No resume after that last event appears in this capture.
+
+| Foreground interval | Seconds | Samples | Battery, start → end | Brightness | System volume |
+|---|---:|---:|---:|---:|---:|
+| 1 | 717.818 | 95 | 30% → 30% | 25–50% | 25% → 20% |
+| 2 | 0.771 | 2 | 25% → 25% | 50% | 20% |
+| 3 | 1,335.528 | 171 | 25% → 25% | 25–50% | 20% |
+
+The only level change was between the last sample of segment 1 and the first sample of segment 2, 4.151 s later. The two endpoints differ by five percentage points for the whole phone. The readings do not locate when that charge was consumed. A zero within-segment change is inconclusive. Avoid estimating an hourly rate, individual scene drain or an energy saving from this run. The longest uninterrupted sample was 22 min 16 s and screen brightness changed. For an energy comparison, keep this build as the control and repeat a matched route before and after the change, with constant brightness, volume, power mode and comparable initial thermal conditions. Extend the test until the control shows multiple level changes. If values only update on resume, record comparable endpoint observations separately from active time.
+
+### Performance by scene
+
+262 measured windows covered 2,021.842 s (98.43% of foreground time). Scene and resolution changes close windows. Short tails under one second are omitted. The process used 769.2 CPU seconds, or 38.04% of one core across measured windows. Peak RSS was 324.06 MiB. Every measured thermal state was 0. This is a system thermal category, not a thermometer reading.
+
+| Scene | Measured seconds | CPU, one core | Fresh frames/s | Over 50 ms | Longest interval, ms |
+|---|---:|---:|---:|---:|---:|
+| All gameplay except main menu and movie | 2,007.424 | 38.28% | 59.99 | 17 | 66.61 |
+| Combat | 795.630 | 43.12% | 60.07 | 0 | 35.51 |
+| Interiors | 416.735 | 32.44% | 59.96 | 9 | 66.61 |
+| Settlements | 326.034 | 41.10% | 59.95 | 2 | 66.22 |
+| Dungeons | 205.148 | 32.79% | 60.03 | 2 | 65.46 |
+| Shop | 70.474 | 34.61% | 59.99 | 0 | 46.59 |
+| World map | 56.717 | 32.56% | 59.63 | 2 | 50.79 |
+| Inn | 40.297 | 31.80% | 59.95 | 0 | 31.51 |
+| Status | 36.508 | 38.28% | 59.85 | 1 | 50.43 |
+| Party selection | 29.142 | 31.46% | 59.71 | 0 | 33.62 |
+| XP distribution | 22.831 | 32.04% | 59.79 | 1 | 63.86 |
+| Save | 5.202 | 40.22% | 59.40 | 0 | 46.13 |
+| World entry | 2.706 | 29.42% | 59.50 | 0 | 19.01 |
+
+The remaining windows covered 8.716 s of main menu and 5.702 s of movie. The 4,228 ms main-menu interval spans 254 callbacks between successive distinct frames. The peak callback gap was 18.75 ms. This is consistent with an unchanged menu. The menu sample is too short to establish steady idle power. The movie uses a separate playback path. Fresh frame rates measure submissions to Metal.
+
+The 17 gameplay intervals over 50 ms were spread over 15 windows outside active combat. In every one of those windows the worst interval spanned three or four callbacks, with consecutive Core sequence numbers, zero missing drawables and a maximum gap between callbacks below 17 ms at the peak. Inspect when Core publishes a changed scene before blaming GPU time. Window peaks do not describe the second slow interval in each of two windows.
+
+### Where to investigate next
+
+- Combat accounted for 44.60% of measured CPU seconds. The phone submitted 47,794 distinct combat frames, at 7.18 CPU ms per fresh frame. The worst combat window p99 was 18.94 ms. Build 33 B measured 42.83% CPU and 60.00 submissions/s on five fixed EBAT916 benchmarks. The story battles used different teams and scenes. Their 43.12% CPU cannot establish a version regression.
+- The managed counter recorded 63,788 logical frames and 63,799 outer passes including eleven terminal passes. All eleven fights returned code 1. Of 63,777 measured logical intervals, 761 had an HP decrease. Their maximum was 17 ms in truncated whole milliseconds. No logical interval exceeded 50 ms. The counters do not show the earlier repeated hit-related stalls.
+- [CombatFrameTimings](../Src/Core/Game/Combat/CombatFrameTimings.cs) measured mean wall times of 0.516 ms for logical composition including UI and 3.333 ms for the presentation call. Sampled actor and hit phases took about 25.0 µs and 0.81 µs respectively over 248 sampled actor passes. These are different measurements from process CPU. The presentation path includes the [frame copy](../Src/Core/Game/Combat/NativeCombatPresentationHost.cs), [artwork composition](../Src/Core/Runtime/GameSession.Artwork.cs) when available and [mobile publication](../Src/Platforms/Ios/MobilePresenter.cs). The timings do not isolate which operation dominates.
+- Swift observed 15,841 skipped intermediate sequences in addition to 47,794 fresh submissions, about 24.9% of the sequence increments tracked inside combat windows. This fits 80 Hz simulation feeding roughly 60 Hz presentation. It is a reason to isolate stateful updates before avoiding unnecessary image work. Preserve every required logical step, hit, cue and input. Do not infer that a quarter of CPU can be recovered.
+- Six of 5,135 combat effect submissions exceeded 50 ms from enqueue to scheduling. All six fell in window 190 of battle 9, with 111 submissions, zero effect loads, a maximum scheduling delay of 132.858 ms and a maximum fresh-frame interval of 17.32 ms. The [audio counters](../Src/Platforms/Ios/Swift/Sources/AtriaProbe/FramePath.swift) measure scheduling, not audible onset. Track recurrence separately from display stalls. The deferred audio work stays separate.
+- Managed combat telemetry recorded 96 generation-0 collections and about 415 MiB of cumulative calling-thread allocations over eleven battles. These are not retained heap sizes. The allocations, peak RSS and stable frame rates alone do not determine whether memory leaks exist.
