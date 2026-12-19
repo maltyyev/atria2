@@ -36,10 +36,10 @@ public sealed class CombatSelectionBackdrop
 
         //413930 has reset particles and shake. No actor controller, animation, status or camera update runs here.
         var camera = assets.CreateCamera(runtime, (_, _) => throw new InvalidOperationException("Frozen battle backdrop cannot scroll particles."));
-        var renderer = new CombatSceneRenderer(runtime, assets, camera, new CombatCameraShake());
-        renderer.PrepareActors(visualDetail, false);
-        renderer.AppendParticles([]);
-        renderer.DrawWorldAndMenu(pixels);
+        var frame = new CombatVisualFrame(runtime, camera, new CombatCameraShake());
+        frame.PrepareActors(visualDetail, false);
+        frame.Complete(0);
+        new CombatSceneRenderer(assets).DrawWorldAndMenu(frame, pixels);
     }
 
     public void Draw(ushort[] target)

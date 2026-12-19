@@ -161,6 +161,3 @@ public sealed class CombatParticleState
         SpriteY = unchecked(CurrentFrame.OffsetY + Y);
     }
 }
-
-public readonly record struct CombatParticleDraw(int Slot, int X, int Y, int Depth, int Code, SpriteFrame? Sprite, int NativeKind = 1);
-public sealed record CombatParticlePass(bool HadActiveParticles, CombatParticleDraw[] Draws);

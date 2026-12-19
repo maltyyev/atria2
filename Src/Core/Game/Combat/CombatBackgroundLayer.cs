@@ -4,7 +4,10 @@ namespace Atria.Core.Game.Combat;
 /// <summary>401950/401980 ->435330: opaque BltFast source rectangles, including the second layer.</summary>
 public sealed record CombatBackgroundLayer(int Width, int Height, ushort[] Pixels)
 {
-    public (int X, int Y) Draw(Span<ushort> target, CombatScrollLayer scroll, int shakeX = 0, int shakeY = 0)
+    public (int X, int Y) Draw(Span<ushort> target, CombatScrollLayer scroll, int shakeX = 0, int shakeY = 0) =>
+        Draw(target, (scroll.X, scroll.Y), shakeX, shakeY);
+
+    internal (int X, int Y) Draw(Span<ushort> target, (int X, int Y) scroll, int shakeX = 0, int shakeY = 0)
     {
         if (target.Length != 640 * 480 || Pixels.Length != (long)Width * Height)
         {

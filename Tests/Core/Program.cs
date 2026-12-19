@@ -186,9 +186,9 @@ internal static class Program
             Combat.CombatReplay.Record(assets, Console.Out);
             return;
         }
-        if (args is [var replayAssets, "--replay-combat-b", var trace])
+        if (args is [var replayAssets, "--replay-combat-b" or "--combat-display-rates", var trace])
         {
-            Combat.CombatReplay.Replay(replayAssets, trace);
+            Combat.CombatReplay.Replay(replayAssets, trace, args[1] == "--combat-display-rates");
             return;
         }
 #endif

@@ -107,7 +107,7 @@ internal static class CombatReplay
     }
 
     /// <summary>Reuse observed deadlines and held states. No wall clock, sleeps or inferred ticks on replay.</summary>
-    internal static void Replay(string root, string path)
+    internal static void Replay(string root, string path, bool varyDisplay)
     {
         using var input = File.OpenText(path);
         if (input.ReadLine() != Header) throw new InvalidDataException("Invalid combat trace header.");
@@ -125,6 +125,16 @@ internal static class CombatReplay
         if (samples.Count < 2 || samples[^1].Milliseconds < 75000 || samples[^2].Milliseconds >= 75000)
             throw new InvalidDataException("Trace must stop at the first sample at or after 75 seconds.");
 
+        if (varyDisplay)
+        {
+            foreach (int hz in new[] { 0, 30, 40, 60, 80, 120, -1 })
+                Compare(root, samples, "EBAT916", false, 75_000, hz);
+            Compare(root, samples, "EBAT916", true, 75_000, -1);
+            Compare(root, samples, "spell+wave", true, 12_000, -1);
+            Compare(root, samples, "SBATTL02+end", false, 15_000, 0);
+            return;
+        }
+
         Compare(root, samples, "SBATTL02", false, 15_000);
         Compare(root, samples, "EBAT916", false, 75_000);
         Compare(root, samples, "EBAT916", true, 75_000);
@@ -132,10 +142,11 @@ internal static class CombatReplay
     }
 
     /// <summary>Keep both worlds independent, including input history, RNG, resources and sound order.</summary>
-    private static void Compare(string root, List<Sample> samples, string name, bool auto, uint duration)
+    private static void Compare(string root, List<Sample> samples, string name, bool auto, uint duration, int? displayHz = null)
     {
-        using var a = new Trial(root, Seed, name == "SBATTL02");
-        using var b = new Trial(root, Seed, name == "SBATTL02");
+        bool scripted = name is "SBATTL02" or "SBATTL02+end";
+        using var a = new Trial(root, Seed, scripted);
+        using var b = new Trial(root, Seed, scripted);
         var left = Open(root, a, auto);
         var right = Open(root, b, auto);
         left.Ui.Schedule.Diagnostic80Hz = right.Ui.Schedule.Diagnostic80Hz = true;
@@ -154,6 +165,7 @@ internal static class CombatReplay
         using var pixels = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var recentMarkers = new Queue<string>();
         int steps = 0, magic = 0, jumping = 0, sounds = 0;
+        int drawn = 0, presented = 0;
         uint? spawnedAt = null;
         CombatBurstComparison.Verify(a, b, left.Execution, right.Execution);
         AppendState(state, a);
@@ -161,6 +173,16 @@ internal static class CombatReplay
         {
             sample.Apply(a, auto);
             sample.Apply(b, auto);
+            // Both worlds enter the same terminal actor pass with no enemies or pending reinforcements.
+            if (name == "SBATTL02+end" && steps == 10)
+            {
+                foreach (var trial in new[] { a, b })
+                    for (int i = 0; i < party; i++)
+                    {
+                        var enemy = trial.Entry.Runtime.Actors[i].State;
+                        enemy.Active = enemy.Health = enemy.SpawnCondition = 0;
+                    }
+            }
             if (name == "spell+wave" && steps == 10)
             {
                 left.Execution.ApplyFrameEffect(party, 106, 10, a.Now);
@@ -170,9 +192,35 @@ internal static class CombatReplay
             {
                 if (!left.Ui.Schedule.IsDue(a.Now)) throw new InvalidDataException("Input precedes deadline.");
                 var x = left.OuterOpportunity();
-                var y = right.OuterOpportunity();
+                var y = right.OuterOpportunity(present: displayHz is null);
                 if (x != y || x.SampledMilliseconds != a.Now || left.Ui.Schedule.Deadline != right.Ui.Schedule.Deadline)
                     throw new InvalidDataException($"Dispatch: {x} vs {y}.");
+                int requests = 0;
+                if (x.LogicalFrameProduced)
+                {
+                    if (right.Execution.FrameSerial != x.FrameSerial || right.Execution.FrameTime != a.Now)
+                        throw new InvalidDataException("Wrong visual snapshot.");
+                    if (displayHz.HasValue && right.Execution.RenderedSerial == x.FrameSerial)
+                        throw new InvalidDataException("Rasterized before a display request.");
+
+                    // Group display requests at recorded sample boundaries. Irregular output includes
+                    // long gaps and bursts of repeated presents of the same frame.
+                    requests = displayHz switch
+                    {
+                        null => 1,
+                        0 => 0,
+                        -1 => (steps % 31) switch { 0 => 3, 1 or 4 or 7 => 1, _ => 0 },
+                        int hz => (int)sample.Milliseconds * hz / 1000 + 1 - presented
+                    };
+                    if (displayHz.HasValue)
+                        for (int i = 0; i < requests; i++)
+                            if (!right.PresentCached()) throw new InvalidDataException("Missing presentation.");
+                    presented += requests;
+                    if ((requests > 0) != (right.Execution.RenderedSerial == x.FrameSerial))
+                        throw new InvalidDataException("Unexpected presentation or rasterization.");
+                }
+                if (b.Presentations != presented)
+                    throw new InvalidDataException("Unrequested display or missing presentation.");
                 if (x.Actors is null) magic++;
                 if (name == "spell+wave" && a.Entry.Runtime.Actors[0].State.SpawnCondition == 0)
                     spawnedAt ??= a.Now;
@@ -180,8 +228,9 @@ internal static class CombatReplay
                 sounds += a.Audio.Count;
                 AppendState(state, a);
                 CombatBurstComparison.Verify(a, b, left.Execution, right.Execution);
-                if (x.LogicalFrameProduced)
+                if (requests > 0)
                 {
+                    drawn++;
                     var image = left.Execution.CachedFrame.Span;
                     int diff = image.CommonPrefixLength(right.Execution.CachedFrame.Span);
                     if (diff < image.Length) throw new InvalidDataException($"Presentation pixel {diff}.");
@@ -196,17 +245,26 @@ internal static class CombatReplay
             {
                 var recent = samples.GetRange(Math.Max(0, steps - 4), Math.Min(5, steps + 1));
                 throw new InvalidDataException(
-                    $"{name} auto={auto} step={steps} ms={sample.Milliseconds} after dispatch: {error.Message} " +
+                    $"{name} auto={auto} hz={displayHz} step={steps} ms={sample.Milliseconds} after dispatch: {error.Message} " +
                     $"rng={a.Random.CaptureRuntime()}/{b.Random.CaptureRuntime()} " +
                     $"due={left.Ui.Schedule.Deadline}/{right.Ui.Schedule.Deadline} samples=[{string.Join("; ", recent)}] " +
                     $"previous leader=[{string.Join("; ", recentMarkers)}]", error);
             }
         }
 
+        if (name == "SBATTL02+end" && (left.Coordinator.TerminalResult?.ReturnCode != 1 || steps != 11))
+            throw new InvalidDataException("Expected victory on the first pass after clearing the enemy slots.");
         if (name == "spell+wave" && (magic == 0 || spawnedAt is null or <= 6000))
             throw new InvalidDataException("Expected both a spell pause and a wave.");
         if (name == "EBAT916" && (a.Now - Start < duration || jumping == 0))
             throw new InvalidDataException("Missing full benchmark or jump coverage.");
+        if (displayHz.HasValue)
+        {
+            string rate = displayHz == -1 ? "irregular" : $"{displayHz}Hz";
+            Console.WriteLine($"{name} auto={auto} display={rate} steps={steps} drawn={drawn} presented={presented} " +
+                $"terminal={left.Coordinator.TerminalResult} sounds={sounds} rng={a.Random.Calls}");
+            return;
+        }
         Console.WriteLine($"{name} auto={auto} steps={steps} ms={a.Now - Start} terminal={left.Coordinator.TerminalResult} " +
             $"magic={magic} jump={jumping} sounds={sounds} rng={a.Random.Calls} " +
             $"state={Convert.ToHexString(state.GetHashAndReset())} pixels={Convert.ToHexString(pixels.GetHashAndReset())}");

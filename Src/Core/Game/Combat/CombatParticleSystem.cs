@@ -140,11 +140,9 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
         return particle;
     }
 
-    // Call once at native40d410 logical render stage, after actors enter the common depth queue.
-    // Draw packets intentionally capture PRE-update frame/position. Callbacks run synchronously in native slot order.
-    public CombatParticlePass Advance(uint now, Action<int> playSound, Action<CombatParticleState, int> transformAtExpiry, Action<CombatParticleState> collideWithActors)
+    /// <summary>Capture pre-motion sprites and resolve post-motion impacts in slot order, even without a display.</summary>
+    internal bool Advance(List<CombatDrawItem> draws, uint now, Action<int> playSound, Action<CombatParticleState, int> transformAtExpiry, Action<CombatParticleState> collideWithActors)
     {
-        List<CombatParticleDraw> draws = [];
         bool active = false;
         for (int slot = 0; slot < Capacity; slot++)
         {
@@ -157,7 +155,7 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
             active = true;
             if (particle.Facing == 999)
             {
-                draws.Add(new(slot, 0, 0, 0, 999, null));
+                draws.Add(new(0, 0, 0, 999, null));
                 particle.Facing = 0;
                 continue;
             }
@@ -168,7 +166,7 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
             }
 
             int code = particle.Kind == 0 ? unchecked(particle.Facing << 3) : unchecked(particle.Facing * (particle.Kind == 11 ? 11 : 10));
-            draws.Add(new(slot, particle.SpriteX, particle.SpriteY, particle.Depth, code, particle.CurrentSprite));
+            draws.Add(new(particle.SpriteX, particle.SpriteY, particle.Depth, code, particle.CurrentSprite));
             AdvanceMotion(particle, now, playSound);
             if (unchecked((short)particle.FirstFrame.Damage) != 0)
             {
@@ -176,7 +174,7 @@ public sealed class CombatParticleSystem(CombatAnimationAssets effectAssets)
             }
         }
 
-        return new(active, draws.ToArray());
+        return active;
     }
 
     internal static bool KeepAlive(CombatParticleState particle, Action<CombatParticleState, int> transform)

@@ -143,30 +143,32 @@ public static class CombatBalanceTests
     private static void CheckRenderQueue(string root, CombatSceneRuntime runtime)
     {
         var assets = CombatBattleAssets.Load(root, runtime.Scene);
-        var renderer = new CombatSceneRenderer(runtime, assets, assets.CreateCamera(runtime, (_, _) => { }), new CombatCameraShake());
+        var renderer = new CombatSceneRenderer(assets);
+        var frame = new CombatVisualFrame(runtime, assets.CreateCamera(runtime, (_, _) => { }), new CombatCameraShake());
         ushort[] baseline = new ushort[640 * 480], pixels = new ushort[640 * 480], repeated = new ushort[640 * 480];
         var marker = new SpriteFrame(0, 0, 0, [], [], 1, 1, [new(0, 0, 0, [0x1234], [])]);
         var nearer = marker with { Runs = [new(0, 0, 0, [0xabcd], [])] };
-        renderer.PrepareActors(2, false);
-        renderer.AppendParticles([]);
-        renderer.DrawWorldAndMenu(baseline);
+        frame.PrepareActors(2, false);
+        frame.Complete(0);
+        renderer.DrawWorldAndMenu(frame, baseline);
         foreach (int count in new[] { 79, 80, 81, 160, 300 })
         {
-            renderer.PrepareActors(2, false);
-            var draws = Enumerable.Range(0, count).Select(i => new CombatParticleDraw(i, 10 + i, 50, 1000 + count - i, 10, marker)).ToList();
-            draws.Add(new(0, 10, 70, 2000, 10, nearer));
-            draws.Add(new(0, 10, 70, 1000, 10, marker));
-            renderer.AppendParticles(draws.ToArray());
-            renderer.DrawWorldAndMenu(pixels);
-            renderer.DrawWorldAndMenu(repeated);
+            frame.PrepareActors(2, false);
+            for (int i = 0; i < count; i++)
+                frame.Items.Add(new(10 + i, 50, 1000 + count - i, 10, marker));
+            frame.Items.Add(new(10, 70, 2000, 10, nearer));
+            frame.Items.Add(new(10, 70, 1000, 10, marker));
+            frame.Complete(0);
+            renderer.DrawWorldAndMenu(frame, pixels);
+            renderer.DrawWorldAndMenu(frame, repeated);
             Check(pixels.AsSpan().SequenceEqual(repeated), "repeated presentation does not mutate the queue");
             for (int i = 0; i < count; i++) Check(pixels[50 * 640 + 10 + i] == 0x1234, "every queued object is drawn");
             Check(pixels[70 * 640 + 10] == 0xabcd, "near object covers far object regardless of insertion order");
             Check(pixels.AsSpan(200 * 640).SequenceEqual(baseline.AsSpan(200 * 640)), "actors and HUD survive particle overflow");
         }
-        renderer.PrepareActors(2, false);
-        renderer.AppendParticles([]);
-        renderer.DrawWorldAndMenu(pixels);
+        frame.PrepareActors(2, false);
+        frame.Complete(0);
+        renderer.DrawWorldAndMenu(frame, pixels);
         Check(pixels.AsSpan().SequenceEqual(baseline), "new frame clears previous objects");
     }
 

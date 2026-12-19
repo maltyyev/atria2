@@ -110,10 +110,10 @@ public static class HeroRosterTests
         Check(actions.SelectedMoves.All(moves => moves.Length == total), "manual action banks include every hero");
         var battleFrames = new CombatFrameRuntime(runtime, state, camera, actions, new Effects(), () => 1);
         Check(battleFrames.Step(1).ReturnCode == 0, "expanded roster executes the real battle frame");
-        var battleRenderer = new CombatSceneRenderer(runtime, battleAssets, camera, new CombatCameraShake());
-        battleRenderer.PrepareActors(2, false);
-        battleRenderer.AppendParticles([]);
-        battleRenderer.DrawWorldAndMenu(pixels);
+        var frame = new CombatVisualFrame(runtime, camera, new CombatCameraShake());
+        frame.PrepareActors(2, false);
+        frame.Complete(0);
+        new CombatSceneRenderer(battleAssets).DrawWorldAndMenu(frame, pixels);
         new CombatSelectionRaster(assets).Draw(selection, pixels);
         new ExperienceAllocationRaster(assets.Etc, assets.Font, assets.Labels, X87Precision.Bits53)
             .Draw(xp.Party, xp.Allocation, xp.SelectedMember, xp.Mode, 0, pixels, heroCatalog: catalog);

@@ -291,7 +291,7 @@ public static class CombatEncounterDiagnostic
         private static short Short(object f, int at) => LegacyActorFixture.ReadInt16LittleEndian(f.FixtureSpan(at, 2));
         public void ProcessDebugHeldKeys(uint now) => inner.ProcessDebugHeldKeys(now);
         public bool QueryNativePauseToggle() => inner.QueryNativePauseToggle();
-        public void ComposeLogicalFrame(uint now) => inner.ComposeLogicalFrame(now);
+        public void AdvanceVisualState(uint now, bool presenting) => inner.AdvanceVisualState(now, presenting);
         public void ProcessFrameInput(uint now, CombatRenderSchedule schedule) => inner.ProcessFrameInput(now, schedule);
         public void PresentCachedFrame() => inner.PresentCachedFrame();
     }

@@ -99,8 +99,8 @@ public sealed class CombatExecutionHost : ICombatSerialHost
         Ui.ShowRankNotice(Execution.Controller.ControlRank);
     }
 
-    public CombatDispatchResult OuterOpportunity() => Coordinator.OuterOpportunity(sampleInputClock);
-    public CombatDispatchResult FrozenRenderOpportunity() => Coordinator.FrozenRenderOpportunity();
+    public CombatDispatchResult OuterOpportunity(bool present = true) => Coordinator.OuterOpportunity(sampleInputClock, present);
+    public CombatDispatchResult FrozenRenderOpportunity(bool present = true) => Coordinator.FrozenRenderOpportunity(present);
     public bool PresentCached() => Coordinator.TryPresentCached();
 
     /// <summary>Keep the next actor update reachable while the display consumes a completed frame.</summary>
@@ -295,10 +295,10 @@ public sealed class CombatExecutionHost : ICombatSerialHost
     }
 
     bool ICombatSerialHost.QueryNativePauseToggle() => input.Query(0x19);
-    void ICombatSerialHost.ComposeLogicalFrame(uint now)
+    void ICombatSerialHost.AdvanceVisualState(uint now, bool presenting)
     {
 #if ATRIA_FRAME_STATS
-        Execution.Timings.BeginDraw();
+        if (presenting) Execution.Timings.BeginDraw();
 #endif
         Execution.AdvanceLogicalVisual(now);
     }
@@ -309,16 +309,17 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             throw new InvalidOperationException("Battle must share one render schedule.");
         }
 
-        Execution.AdvanceGlobalUi(Ui, uiRaster, input, now, Coordinator.NativePause);
+        Execution.AdvanceGlobalUi(Ui, uiRaster, now, Coordinator.NativePause);
         presentation.CompleteFrameInput();
     }
 
     void ICombatSerialHost.PresentCachedFrame()
     {
+        var pixels = Execution.CachedFrame.Span;
 #if ATRIA_FRAME_STATS
         Execution.Timings.BeginPresent();
 #endif
-        presentation.Present(Execution.CachedFrame.Span);
+        presentation.Present(pixels);
 #if ATRIA_FRAME_STATS
         Execution.Timings.EndDraw(Execution.Runtime.Actors);
 #endif

@@ -19,26 +19,26 @@ public sealed class CombatGlobalUiRaster(CombatGlobalUiAssets assets)
     private static readonly (int X, int Y) AutomationPosition = (10, 50);
     private static readonly (int X, int Y) PausePosition = (120, 200);
     private static readonly (int X, int Y) SettingsPosition = (250, 50);
-    public void Draw(CombatGlobalUiRuntime ui, bool automationEnabled, bool paused, Span<ushort> target)
+    internal void Draw(in CombatUiFrame ui, Span<ushort> target)
     {
         if (target.Length != LogicalScreen.PixelCount)
         {
             throw new ArgumentException("Incomplete native combat global UI assets/raster.");
         }
 
-        if (ui.NoticePhase != 0)
+        if (!ui.NoticeText.IsEmpty)
         {
             Text(ui.NoticeText.Span, ui.NoticeX + ShadowOffset, ui.NoticeY + ShadowOffset, ShadowColor, target);
             Text(ui.NoticeText.Span, ui.NoticeX, ui.NoticeY, NoticeColor, target);
         }
 
-        if (automationEnabled)
+        if (ui.Automation)
         {
             Text(assets.Messages.Automation.Span, AutomationPosition.X + ShadowOffset, AutomationPosition.Y + ShadowOffset, ShadowColor, target);
             Text(assets.Messages.Automation.Span, AutomationPosition.X, AutomationPosition.Y, HighlightColor, target);
         }
 
-        if (paused)
+        if (ui.Paused)
         {
             Text(assets.Messages.Pause.Span, PausePosition.X + ShadowOffset, PausePosition.Y + ShadowOffset, ShadowColor, target);
             Text(assets.Messages.Pause.Span, PausePosition.X, PausePosition.Y, HighlightColor, target);
@@ -46,7 +46,7 @@ public sealed class CombatGlobalUiRaster(CombatGlobalUiAssets assets)
 
         if (ui.SettingsNoticeVisible)
         {
-            string text = FormatSettings(ui.VisualDetail, ui.Schedule.Period);
+            string text = FormatSettings(ui.VisualDetail, ui.Period);
             //The native order/offset is intentionally unusual: dark at250,50 then yellow at251,51.
             Text(text, SettingsPosition.X, SettingsPosition.Y, SettingsShadowColor, target);
             Text(text, SettingsPosition.X + ShadowOffset, SettingsPosition.Y + ShadowOffset, HighlightColor, target);

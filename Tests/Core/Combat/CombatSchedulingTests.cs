@@ -93,7 +93,9 @@ public static class CombatSchedulingTests
             return 7;
         });
         Reject(() => paused.OuterOpportunity(() => 8), "outer call inside native frozen render loop");
-        paused.FrozenRenderOpportunity();
+        paused.FrozenRenderOpportunity(present: false);
+        Check(pauseHost.Presents == 1 && pauseHost.Inputs == 2 && paused.TryPresentCached(),
+            "A skipped frozen image still processes input and remains available on demand.");
         var unpaused = paused.FrozenRenderOpportunity();
         Check(!unpaused.FrozenRenderRequired && clockReads == 1 && pauseHost.Pumps == 1 && pauseHost.Actors == 1 && pauseHost.Hits == 1
 && pauseHost.Debug == 1, "frozen inner iterations neither pump nor resample nor run actor/hit/debug");
@@ -244,7 +246,7 @@ public static class CombatSchedulingTests
             return Pause.TryDequeue(out bool value) && value;
         }
 
-        public void ComposeLogicalFrame(uint now)
+        public void AdvanceVisualState(uint now, bool presenting)
         {
             Renders++;
             RenderTimes.Add(now);

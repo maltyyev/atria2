@@ -17,7 +17,9 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
     private readonly Action<int, uint> rankNotice, itemNotice;
     private readonly Action<int> sound;
     private readonly Action<CombatParticleState> collide;
+    private readonly Action<CombatParticleState, int> transform;
     private readonly Func<bool> magicActive;
+    private readonly Func<byte, bool> query;
     private readonly CombatParticleImpactAdapter impacts;
     private readonly CombatHitPass hitPass;
     private readonly ushort[] pixels = new ushort[640 * 480];
@@ -46,19 +48,33 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
     {
         get;
     }
-    public CombatSceneRenderer Renderer
+    private readonly CombatSceneRenderer renderer;
+    private readonly CombatHudRaster hudRaster;
+    private readonly CombatVisualFrame frame;
+    private readonly CombatHudFrame hud = new();
+    private CombatGlobalUiRaster? overlay;
+    private CombatUiFrame uiFrame;
+    internal ulong FrameSerial => frame.Serial;
+    internal uint FrameTime => frame.Milliseconds;
+    internal ulong RenderedSerial { get; private set; }
+    public bool HasCachedFrame => FrameSerial != 0;
+
+    /// <summary>Resolve the latest logical step on demand. Repeated reads reuse its completed pixels.</summary>
+    public ReadOnlyMemory<ushort> CachedFrame
     {
-        get;
+        get
+        {
+            if (RenderedSerial != FrameSerial)
+            {
+                renderer.DrawWorldAndMenu(frame, pixels);
+                hudRaster.Draw(hud, pixels);
+                overlay?.Draw(uiFrame, pixels);
+                RenderedSerial = FrameSerial;
+            }
+            return pixels;
+        }
     }
-    public CombatHudRaster Hud
-    {
-        get;
-    }
-    public ReadOnlyMemory<ushort> CachedFrame => pixels;
-    public bool HasCachedFrame
-    {
-        get; private set;
-    }
+
     public bool GlobalEffectBusy => Magic.ActiveMagic is not null;
     public int VisualDetail
     {
@@ -85,6 +101,7 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
         this.entry = entry;
         this.state = state;
         nextRandom = random.Next;
+        query = input.Query;
         attenuation = currentAttenuation;
         rankNotice = showRankNotice;
         itemNotice = showConsumedItemNotice;
@@ -103,8 +120,10 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
         hitPass = new(entry.Runtime, Hits);
         collide = Collide;
         magicActive = () => GlobalEffectBusy;
-        Renderer = new(entry.Runtime, entry.Assets, Camera, Frames.Shake);
-        Hud = new(entry.Runtime, entry.Assets, Magic.GlobalStatus);
+        transform = Magic.Transform;
+        frame = new(entry.Runtime, Camera, Frames.Shake);
+        renderer = new(entry.Assets);
+        hudRaster = new(entry.Assets);
     }
 
     //4083d0 tests active magic before invoking this stage. Keep the subsequent hit pass explicit:
@@ -128,21 +147,17 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
         hitPass.Run(now);
     }
 
+    /// <summary>Advance the old visual tick in order, including impacts and status timers, without drawing pixels.</summary>
     public void AdvanceLogicalVisual(uint sampledMilliseconds, bool advanceActorVisuals = true)
     {
         now = sampledMilliseconds;
-        Renderer.PrepareActors(VisualDetail, advanceActorVisuals);
-        CombatParticlePass pass = Particles.Advance(now, sound, Magic.Transform, collide);
-        if (!pass.HadActiveParticles)
-        {
+        frame.PrepareActors(VisualDetail, advanceActorVisuals);
+        if (!Particles.Advance(frame.Items, now, sound, transform, collide))
             Magic.ReleaseActiveMagic();
-        }
 
-        Renderer.AppendParticles(pass.Draws);
-        Renderer.DrawWorldAndMenu(pixels);
-        Hud.AdvanceVisualState(now, Controller.CommandSelectionActive);
-        Hud.Draw(pixels);
-        HasCachedFrame = true;
+        frame.Complete(now);
+        hud.Advance(Runtime, Magic.GlobalStatus, now, Controller.CommandSelectionActive);
+        overlay = null;
     }
 
     public void CopyCachedFrame(Span<ushort> destination)
@@ -157,19 +172,21 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
             throw new ArgumentException("Combat target must be640x480.");
         }
 
-        pixels.CopyTo(destination);
+        CachedFrame.Span.CopyTo(destination);
     }
 
-    //407fe0 follows world/HUD composition: current-actor MP and detail changes affect the next world draw.
-    public void AdvanceGlobalUi(CombatGlobalUiRuntime ui, CombatGlobalUiRaster raster, CombatScanInput input, uint sampledMilliseconds, bool paused)
+    /// <summary>Capture the overlay after input. MP and detail changes affect the next world snapshot.</summary>
+    public void AdvanceGlobalUi(CombatGlobalUiRuntime ui, CombatGlobalUiRaster raster, uint sampledMilliseconds, bool paused)
     {
         if (!HasCachedFrame)
         {
             throw new InvalidOperationException("Global combat UI requires the preceding world/HUD frame.");
         }
 
-        VisualDetail = ui.Advance(input.Query, sampledMilliseconds, VisualDetail, entry.Runtime.Actors[Hud.CurrentActorIndex].State);
-        raster.Draw(ui, Controller.AutomationEnabled, paused, pixels);
+        VisualDetail = ui.Advance(query, sampledMilliseconds, VisualDetail, Runtime.Actors[hud.CurrentActorIndex].State);
+        uiFrame = ui.Capture(Controller.AutomationEnabled, paused);
+        overlay = raster;
+        RenderedSerial = 0;
     }
 
 #if ATRIA_FRAME_STATS

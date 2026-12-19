@@ -12,7 +12,6 @@ namespace Tests.Core.Combat;
 /// </summary>
 internal sealed class CombatBurst
 {
-    private readonly CombatScanInput input;
     private readonly CombatGlobalUiRuntime ui;
     private readonly CombatGlobalUiRaster raster;
     private readonly LegacyRandom random;
@@ -26,7 +25,6 @@ internal sealed class CombatBurst
     internal CombatBurst(string root, CombatEntryPreparation entry, GameState state, ControlBindings bindings,
         CombatScanInput input, LegacyRandom random, uint start)
     {
-        this.input = input;
         this.random = random;
         var assets = CombatGlobalUiAssets.Load(root);
         ui = new(new CombatRenderSchedule(start), assets.Messages);
@@ -64,7 +62,7 @@ internal sealed class CombatBurst
             if (frame)
             {
                 World.AdvanceLogicalVisual(time);
-                World.AdvanceGlobalUi(ui, raster, input, time, false);
+                World.AdvanceGlobalUi(ui, raster, time, false);
                 ui.Schedule.CompleteLogicalRender(time);
                 Frames++;
             }

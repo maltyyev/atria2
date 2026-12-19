@@ -7,72 +7,10 @@ using Atria.Core.Resources.Codecs;
 
 namespace Atria.Core.Presentation.Combat;
 
-/// <summary>409a80/409a30 HUD and40a2a0/40a370 scheduled visual status state.</summary>
-public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAssets assets, CombatStatusSlot[] globalStatus)
+/// <summary>Draws the captured bars, equipment and visible effects without querying the live party.</summary>
+internal sealed class CombatHudRaster(CombatBattleAssets assets)
 {
-    private readonly bool[] globalVisible = new bool[CombatStatusSlots.GlobalCount], actorVisible = new bool[CombatStatusSlots.PersonalCount];
-    private int leader = -1, now;
-    private bool commands;
-    public int CurrentActorIndex { get; private set; } = -1;
-
-    public void AdvanceVisualState(uint milliseconds, bool commandSelectionActive)
-    {
-        if (globalStatus.Length != CombatStatusSlots.GlobalCount)
-        {
-            throw new ArgumentException("Combat global status bank must contain ten slots.");
-        }
-
-        now = unchecked((int)milliseconds);
-        commands = commandSelectionActive;
-        leader = -1;
-        for (int i = 0; i < globalStatus.Length; i++)
-        {
-            globalVisible[i] = AdvanceSlot(ref globalStatus[i], milliseconds);
-        }
-
-        for (int i = runtime.Scene.PartyStartIndex; i < runtime.Actors.Count; i++)
-        {
-            if (runtime.Actors[i].State.ControlRole != 0)
-            {
-                leader = i;
-                break;
-            }
-        }
-
-        Array.Clear(actorVisible);
-        CurrentActorIndex = leader >= 0 ? leader : runtime.Actors.Count - 1;
-        if (leader < 0)
-        {
-            return;
-        }
-
-        int visibleTarget = runtime.TargetIndices[leader];
-        if (visibleTarget >= 0 && now < runtime.Actors[leader].State.TargetBarDeadline)
-        {
-            CurrentActorIndex = visibleTarget;
-        }
-
-        CombatActorImage actor = runtime.Actors[leader];
-        if (actor.Binding!.Info.Commands.Count == 0 || !commands)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                actorVisible[i] = AdvanceSlot(ref actor.State.StatusBank[i], milliseconds);
-            }
-        }
-    }
-
-    private bool AdvanceSlot(ref CombatStatusSlot slot, uint milliseconds)
-    {
-        if (now < slot.Deadline)
-        {
-            return CombatStatusRuntime.AdvanceVisible(ref slot, milliseconds);
-        }
-
-        return false;
-    }
-
-    public void Draw(ushort[] target)
+    internal void Draw(CombatHudFrame hud, ushort[] target)
     {
         if (target.Length != 640 * 480)
         {
@@ -80,16 +18,12 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
         }
 
         int left = 10, right = 500;
-        for (int i = 0; i < globalStatus.Length; i++)
+        for (int i = 0; i < hud.Global.Length; i++)
         {
-            if (!globalVisible[i])
-            {
-                continue;
-            }
-
-            bool far = globalStatus[i].TeamSide != 0;
+            if (hud.Global[i] is not { } icon) continue;
+            bool far = icon.Far;
             int x = far ? right : left;
-            Sprite(assets.MagicIcons, globalStatus[i].Code, x, 360, target);
+            Sprite(assets.MagicIcons, icon.Code, x, 360, target);
             if (far)
             {
                 right += 35;
@@ -100,21 +34,15 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
             }
         }
 
-        if (leader < 0)
-        {
-            return;
-        }
+        if (hud.Info is not { } info) return;
 
-        CombatActorImage image = runtime.Actors[leader];
-        CombatActorState a = image.State;
-        Bar(a, 0, 153, 448, target);
+        Bar(hud.Health, 0, 153, 448, target);
         var panels = assets.Artwork?.Panels;
-        int party = leader - runtime.Scene.PartyStartIndex;
-        bool extra = NecromancerCombatAssets.IsInfo(image.Binding!.Info) && assets.AdditionalHeroFace is not null;
-        if (panels is not null && (uint)party < (uint)runtime.Scene.HeroCatalog.Count)
+        bool extra = NecromancerCombatAssets.IsInfo(info) && assets.AdditionalHeroFace is not null;
+        if (panels is not null && hud.Portrait is int portrait)
         {
-            var face = extra ? assets.AdditionalHeroFace! : assets.Faces.Frames[image.Binding.Info.Type];
-            panels.Portrait(target, face, runtime.Scene.HeroCatalog[party].Portrait, 30, extra ? 420 : 425,
+            var face = extra ? assets.AdditionalHeroFace! : assets.Faces.Frames[info.Type];
+            panels.Portrait(target, face, portrait, 30, extra ? 420 : 425,
                 extra ? SpriteBlend.AlphaPercent : SpriteBlend.Copy, battle: true);
         }
         else if (extra)
@@ -123,13 +51,13 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
         }
         else
         {
-            Sprite(assets.Faces, image.Binding.Info.Type, 30, 425, target);
+            Sprite(assets.Faces, info.Type, 30, 425, target);
         }
 
         ReadOnlySpan<int> equipmentX = [160, 214, 266];
         for (int i = 0; i < 3; i++)
         {
-            int item = a.Equipment[i];
+            int item = hud.Equipment[i];
             if (item != -1)
             {
                 int icon = checked(item + 10);
@@ -140,41 +68,35 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
             }
         }
 
-        var info = image.Binding.Info;
-        if (info.Commands.Count == 0 || !commands)
+        if (!hud.Commands)
         {
             for (int i = 0; i < 3; i++)
             {
-                if (actorVisible[i])
+                if (hud.Personal[i] is int code)
                 {
-                    Sprite(assets.MagicIcons, a.StatusBank[i].Code, 369 + i * 35, 424, target);
+                    Sprite(assets.MagicIcons, code, 369 + i * 35, 424, target);
                 }
             }
         }
         else
         {
-            DrawCommands(image, target);
+            DrawCommands(hud, info, target);
         }
 
-        Bar(a, 1, 153, 463, target);
-        int targetIndex = runtime.TargetIndices[leader];
-        if (targetIndex >= 0 && now < a.TargetBarDeadline)
-        {
-            Bar(runtime.Actors[targetIndex].State, 2, 20, 10, target);
-        }
+        Bar(hud.Mana, 1, 153, 463, target);
+        if (hud.Target is { } enemy) Bar(enemy, 2, 20, 10, target);
     }
 
-    private void Bar(CombatActorState a, int kind, int x, int y, ushort[] target)
+    private void Bar(CombatBar bar, int kind, int x, int y, ushort[] target)
     {
         bool mana = kind == 1;
-        int current = mana ? a.Mana : a.Health;
-        int effective = Math.Max(current, mana ? a.DisplayedMana : a.DisplayedHealth);
+        int effective = bar.Effective;
         if (effective < 0)
         {
             throw new InvalidDataException("Combat bar effective value is negative.");
         }
 
-        int digit = Math.Min(9, effective / 163), maximum = Math.Min(163, (mana ? a.ManaBarMaximum : a.HealthBarMaximum));
+        int digit = Math.Min(9, effective / 163), maximum = Math.Min(163, bar.Maximum);
         Gradient(target, x, y, x + maximum, y + 8, CombatHudPalette.Background);
         int filled = effective % 163;
         if (filled != 0)
@@ -183,17 +105,15 @@ public sealed class CombatHudRaster(CombatSceneRuntime runtime, CombatBattleAsse
         }
 
         Sprite(assets.Numbers, digit, x - 15, y, target);
-        int tailEnd = Math.Min(unchecked(x + filled + (mana ? a.RecoverableMana : a.RecoverableHealth)), unchecked(x + maximum));
+        int tailEnd = Math.Min(unchecked(x + filled + bar.Recoverable), unchecked(x + maximum));
         if (x + filled < tailEnd)
         {
             Fill(target, x + filled, y, unchecked(tailEnd + 1), y + 8, kind == 1 ? (ushort)0x000f : (ushort)0x7be0);
         }
     }
 
-    private void DrawCommands(CombatActorImage image, ushort[] target)
+    private void DrawCommands(CombatHudFrame a, CombatInfoCharacter info, ushort[] target)
     {
-        CombatActorState a = image.State;
-        var info = image.Binding!.Info;
         int category = a.CommandCategory;
         if ((uint)category >= 10)
         {

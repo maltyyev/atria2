@@ -1056,3 +1056,35 @@ The 17 gameplay intervals over 50 ms were spread over 15 windows outside active 
 - Swift observed 15,841 skipped intermediate sequences in addition to 47,794 fresh submissions, about 24.9% of the sequence increments tracked inside combat windows. This fits 80 Hz simulation feeding roughly 60 Hz presentation. It is a reason to isolate stateful updates before avoiding unnecessary image work. Preserve every required logical step, hit, cue and input. Do not infer that a quarter of CPU can be recovered.
 - Six of 5,135 combat effect submissions exceeded 50 ms from enqueue to scheduling. All six fell in window 190 of battle 9, with 111 submissions, zero effect loads, a maximum scheduling delay of 132.858 ms and a maximum fresh-frame interval of 17.32 ms. The [audio counters](../Src/Platforms/Ios/Swift/Sources/AtriaProbe/FramePath.swift) measure scheduling, not audible onset. Track recurrence separately from display stalls. The deferred audio work stays separate.
 - Managed combat telemetry recorded 96 generation-0 collections and about 415 MiB of cumulative calling-thread allocations over eleven battles. These are not retained heap sizes. The allocations, peak RSS and stable frame rates alone do not determine whether memory leaks exist.
+
+## PC combat display independence
+
+Stage 2 uses the [build 33 B recording](Core/Combat/Build33B.samples.csv) and the [same four reference digests](Core/Combat/Build33B.expected.txt) as stage 1. The pre-extraction source is [89a2575](https://github.com/maltyyev/atria2/commit/89a2575). Run [the reference comparison](#repeat-and-diagnose) first. In the same diagnostic build run the second command below.
+
+```powershell
+$test = 'Tests/Core/bin/Release/net10.0/Atria.Core.Tests.dll'
+dotnet $test Assets/Game --combat-display-rates Tests/Core/Combat/Build33B.samples.csv
+if ($LASTEXITCODE) { throw 'Display comparison failed' }
+```
+
+Before and after extraction a temporary per-step probe compared 14,056 checkpoints across the four reference scenarios. It recorded the dispatch result, deadline, RNG, ordered audio, state and pixel digests. Every checkpoint matched. The probe was removed. The checked-in aggregate digests remain unchanged and can detect a change shared by both drivers.
+
+The [display comparison](Core/Combat/CombatReplay.cs) runs two independent worlds. One draws every logical step. The other always advances the same input, clock, actors, hits, particles, HUD and UI with `present: false`. It requests the latest image only at sample boundaries. Positive rates schedule one request at time zero plus the whole intervals elapsed since then. Several requests can land on one step. Irregular mode requests three images at index 0 and one at indices 1, 4 and 7 in every 31-step block. No request triggers a change in the logic schedule.
+
+| EBAT916 manual, 75,002 ms | Steps | Distinct steps drawn | Presentations |
+| --- | ---: | ---: | ---: |
+| No requests | 5,974 | 0 | 0 |
+| 30 Hz | 5,974 | 2,244 | 2,251 |
+| 40 Hz | 5,974 | 2,982 | 3,001 |
+| 60 Hz | 5,974 | 4,400 | 4,501 |
+| 80 Hz | 5,974 | 4,997 | 6,001 |
+| 120 Hz | 5,974 | 5,226 | 9,001 |
+| Irregular | 5,974 | 772 | 1,158 |
+
+All seven pairs matched at every checkpoint, with 962 ordered sound commands and 6,063 RNG calls per manual run. Irregular auto play matched with 1,069 sounds and 6,722 RNG calls. The spell and wave pair matched over 934 steps. The 75-second recording ends before a natural victory. For a separate end-of-battle check both SBATTL02 worlds clear enemy and pending slots after ten steps. Both return victory with rewards on step 11, including the world that never requests an image. [Host tests](Core/Combat/CombatExecutionHostTests.cs) also switch leader, expire protection immediately before a real projectile hits and check the visible target receives the mana ring tick. Delaying the first draw past changes to live actors and the notice yields the same image.
+
+The only retained snapshot belongs to the serial combat owner. Asking for pixels materializes it once. The next logical step reuses its storage, so a later render thread would need an explicit handoff. The display tests compare Core RGB565 pixels on common steps. They simulate image demand and do not measure physical refresh, GPU work, audio latency or battery drain. Normal play still requests every scheduled image. Production pacing, AI and collision rules are unchanged.
+
+### Allocation check with every image requested
+
+Three alternating [diagnostic cost runs](#cost-of-core-diagnostics) per revision used the existing build 34 PC binary and the stage 2 binary. Over 3,001 steps, the control allocated 36,052,832 bytes on the calling thread in each run. The revised code allocated 35,017,312, 35,004,976 and 35,004,976 bytes. The median fell by 1,047,856 bytes (2.91%). The particle pass appends directly to the reused sprite list and keeps the transform and input delegates for the battle. Every run ended on the same image digest and 4,335 random calls. This is cumulative allocation, independent of peak resident memory. Other builds and replays were running concurrently, so CPU timings from these runs are unsuitable for estimating a speedup.

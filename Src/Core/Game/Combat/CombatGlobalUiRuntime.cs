@@ -4,6 +4,10 @@ using Atria.Core.Resources;
 
 namespace Atria.Core.Game.Combat;
 
+/// <summary>Notice position and settings frozen at the end of a logical step.</summary>
+internal readonly record struct CombatUiFrame(ReadOnlyMemory<byte> NoticeText, int NoticeX, int NoticeY,
+    bool Automation, bool Paused, bool SettingsNoticeVisible, int VisualDetail, int Period);
+
 /// <summary>407fe0 scheduled global UI and4045f0/404640 shared sliding notice.</summary>
 public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleMessages messages)
 {
@@ -55,6 +59,10 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
     }
     public bool SettingsNoticeVisible => unchecked((int)SampledNow) < unchecked((int)Schedule.SettingsNoticeDeadline);
 
+    internal CombatUiFrame Capture(bool automation, bool paused) =>
+        new(NoticePhase == Hidden ? default : NoticeText, NoticeX, NoticeY, automation, paused,
+            SettingsNoticeVisible, VisualDetail, Schedule.Period);
+
     public bool ShowRankNotice(int rank) => Show(rank, messages.Ranks);
     public bool ShowConsumedItemNotice(int index) => Show(index, messages.Items);
     private bool Show(int index, IReadOnlyList<ReadOnlyMemory<byte>> labels)
@@ -79,7 +87,7 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
         return true;
     }
 
-    /// <summary>Call AFTER40a820 and HUD state/draw. New detail applies to the following world raster.</summary>
+    /// <summary>Call after capturing HUD bars and the recovery recipient. New detail applies to the following world raster.</summary>
     public int Advance(Func<byte, bool> query, uint sampledNow, int visualDetail, CombatActorState currentActor)
     {
         if ((uint)visualDetail > 3)

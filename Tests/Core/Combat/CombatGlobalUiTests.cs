@@ -92,13 +92,13 @@ public static class CombatGlobalUiTests
         ushort[] image = new ushort[640 * 480];
         var raster = new CombatGlobalUiRaster(assets);
         int phase = ui.NoticePhase, xBefore = ui.NoticeX;
-        raster.Draw(ui, true, true, image);
+        raster.Draw(ui.Capture(true, true), image);
         ushort[] cached = image.ToArray();
         Array.Clear(image);
-        raster.Draw(ui, true, true, image);
+        raster.Draw(ui.Capture(true, true), image);
         Check(image.SequenceEqual(cached) && image.Any(p => p == 0xffe0) && phase == ui.NoticePhase && xBefore == ui.NoticeX, "Actual small-font automation/pause rendering repeats without advancing UI or MP state.");
         Array.Clear(image);
-        raster.Draw(ui, true, false, image);
+        raster.Draw(ui.Capture(true, false), image);
         Check(!image.SequenceEqual(cached), "Pause label follows the externally owned native pause flag.");
         string text = CombatGlobalUiRaster.FormatSettings(3, 225);
         Check(text == "Детализация 3  Интервал 225", "Localized settings retain distinct detail and interval values.");

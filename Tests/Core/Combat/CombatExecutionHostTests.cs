@@ -15,12 +15,71 @@ public static class CombatExecutionHostTests
 {
     public static string Run(string root)
     {
+        Check(SwitchAndHit(root, false).SequenceEqual(SwitchAndHit(root, true)),
+            "Deferred rendering must use the captured actors, bars and notice, even when live state changes.");
         var sparse = Replay(root, 0);
         var frequent = Replay(root, 7);
         Check(sparse.State.SequenceEqual(frequent.State) && sparse.Pixels.SequenceEqual(frequent.Pixels) && sparse.RandomState == frequent.RandomState
 && sparse.RandomCalls == frequent.RandomCalls, "Extra presentations cannot alter the connected battle state, RNG or completed logical image.");
         Check(frequent.Presents > sparse.Presents, "Comparison actually exercised additional presentations.");
         return "Connected combat host: real actor/hit/UI pipeline, initial rank notice, held shortcut, pause clock, magic gate and presentation invariance passed.";
+    }
+
+    /// <summary>End selection immunity on the exact step of a hit. The target bar redirects ring recovery.</summary>
+    private static ushort[] SwitchAndHit(string root, bool defer)
+    {
+        using var trial = new CombatBurstComparison.Trial(root, 123);
+        var host = new CombatExecutionHost(root, trial.Entry, trial.Party, trial.Random, trial.Bindings,
+            trial.Input, () => -10000, trial, () => trial.Now, trial.Now);
+        var execution = host.Execution;
+        var scene = execution.Runtime;
+        int first = scene.Scene.PartyStartIndex;
+        int selected = CombatPartyControl.Cycle(scene.Actors, first, first);
+        var hero = scene.Actors[selected].State;
+        Check(selected != first && hero.FlashTicks > 0, "Switch to the second hero before the projectile arrives.");
+        hero.FlashTicks = hero.Invulnerable = 1;
+        hero.Health = hero.MaximumHealth = 10000;
+        hero.HitPriority = 0;
+        hero.ActionFlags = 0;
+        var enemy = scene.Actors[0];
+        scene.TargetIndices[selected] = 0;
+        hero.TargetBarDeadline = (int)trial.Now + 1;
+        foreach (var actor in new[] { hero, enemy.State })
+        {
+            actor.Equipment[2] = ItemIds.ManaRing;
+            actor.Mana = actor.ManaRecoveryDeadline = 0;
+            actor.MaximumMana = 100;
+        }
+        var shot = execution.Particles.SpawnProjectile(enemy, CombatParticleMagic.Load(root, 120),
+            300, 200, hero.Depth, 1, trial.Now, execution.PlaySound, _ => { });
+        shot.NextFrameTime = (int)trial.Now + 1;
+        hero.HurtLeft = (short)shot.SpriteX;
+        hero.HurtTop = (short)shot.SpriteY;
+        hero.HurtRight = (short)(shot.SpriteX + shot.CurrentSprite.Width);
+        hero.HurtBottom = (short)(shot.SpriteY + shot.CurrentSprite.Height);
+        Check(!CombatParticleCollision.CanHit(shot, scene.Actors[selected]), "Flash still protects the selected hero.");
+
+        // Isolate the visual step from actor AI, which could start another action before the test hit.
+        ICombatSerialHost serial = host;
+        serial.AdvanceVisualState(trial.Now, !defer);
+        serial.ProcessFrameInput(trial.Now, host.Ui.Schedule);
+        Check(hero.Health < 10000 && hero.Invulnerable == 15, "Selection flash must expire before impact.");
+        Check(hero.Mana == 0 && enemy.State.Mana == 1, "The visible target receives the ring tick.");
+        Check(execution.RenderedSerial == 0 && execution.FrameSerial == 1, "The entire step must work without pixels.");
+
+        if (!defer) serial.PresentCachedFrame();
+        int health = hero.Health, sounds = trial.Audio.Count;
+        var rng = trial.Random.CaptureRuntime();
+        hero.ControlRole = 0;
+        scene.Actors[first].State.ControlRole = 1;
+        hero.SpriteX += 80;
+        hero.Equipment[2] = -1;
+        enemy.State.Health = 0;
+        host.Ui.ShowRankNotice(1);
+        serial.PresentCachedFrame();
+        Check(hero.Health == health && enemy.State.Mana == 1 && trial.Audio.Count == sounds
+            && trial.Random.CaptureRuntime() == rng, "Drawing cannot repeat a hit, recovery, sound or random roll.");
+        return execution.CachedFrame.ToArray();
     }
 
     private static Snapshot Replay(string root, int cachedCopies)

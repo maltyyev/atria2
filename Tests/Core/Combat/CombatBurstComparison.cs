@@ -263,7 +263,8 @@ internal static class CombatBurstComparison
         public void PumpEventsAndMusic() { }
         public void BeginInputSample(uint milliseconds) { }
         public void CompleteFrameInput() { }
-        public void Present(ReadOnlySpan<ushort> pixels) { }
+        internal int Presentations { get; private set; }
+        public void Present(ReadOnlySpan<ushort> pixels) => Presentations++;
     }
 
     private sealed class Voice(List<int> events, int id) : IBufferedSoundEffect
