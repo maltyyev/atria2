@@ -35,7 +35,9 @@ The [iPhone 16 trace](Ios/iPhone16.baseline.csv) comes from build 11, iOS 27.2.1
 
 Peak RSS reached 380 MiB. All samples reported thermal state 0. The peak increased during resource loads. Use several repeated scene cycles to assess retention. Compare active scenes by elapsed time and long frames. For static content compare CPU time and redundant submissions, and check response to input separately.
 
-For a measurement build, set `$env:ATRIA_FRAME_STATS = "1"` in PowerShell before running `Build/Ios/Compile-Object.ps1` and `ATRIA_FRAME_STATS=1` in WSL when running `Build/Ios/Build-Host.sh`. Omit the variable at both steps for normal builds. Use the same phone, power mode, brightness, charging state, starting temperature and scene for both runs. Keep a scene open for at least three full ten-second windows. Compare the main menu, the first conversation in the mercenary village, the idle river, world travel and active combat separately.
+From build 36 until optimization is complete, every iPhone build includes diagnostics. `Build/Ios/Compile-Object.ps1` sets `ATRIA_FRAME_STATS=1` for the managed build and `Build/Ios/Build-Host.sh` sets it for Swift. No shell setup is required. `Build/Ios/Verify-App.py` checks that both diagnostic commands are present on both sides of the bridge before installation. Remove these two build settings and the matching verification together when retiring the diagnostics. Windows and Xbox builds keep their own settings.
+
+Use the same phone, power mode, brightness, charging state, starting temperature and scene for both runs. Keep a scene open for at least three full ten-second windows. Compare the main menu, the first conversation in the mercenary village, the idle river, world travel and active combat separately.
 
 Read the latest host log with `Build/Ios/Read-Logs.py`. Each `FrameStats` line gives elapsed milliseconds, completed Metal submissions, distinct Core frame sequences, skipped sequence numbers and intervals between completions for fresh frames. A new sequence can contain the same pixels. These are submission measurements, not display scanout times. The first frame starts the clock. Scene changes, resizes and suspension split windows, and samples shorter than one second are omitted.
 
@@ -1088,6 +1090,48 @@ The only retained snapshot belongs to the serial combat owner. Asking for pixels
 ### Allocation check with every image requested
 
 Three alternating [diagnostic cost runs](#cost-of-core-diagnostics) per revision used the existing build 34 PC binary and the stage 2 binary. Over 3,001 steps, the control allocated 36,052,832 bytes on the calling thread in each run. The revised code allocated 35,017,312, 35,004,976 and 35,004,976 bytes. The median fell by 1,047,856 bytes (2.91%). The particle pass appends directly to the reused sprite list and keeps the transform and input delegates for the battle. Every run ended on the same image digest and 4,335 random calls. This is cumulative allocation, independent of peak resident memory. Other builds and replays were running concurrently, so CPU timings from these runs are unsuitable for estimating a speedup.
+
+## iPhone 16 build 36 ordinary play
+
+December 20, 2026. AtriaProbe 0.19.3-ios.2, iOS 27.2.1. The uninterrupted foreground session lasted 2,783.056 seconds. All 22 campaign fights used B (12,500 µs target) and each had a post-battle autosave. The 375 measured windows covered 2,725.325 seconds (97.93%) and used 1,095.48 CPU seconds (40.20% of one core). CPU and frame rates below use total measured time in each group. Fresh frames count completions with a new Core sequence number. Gaps are measured between these completions within a window.
+
+| Scene and frame size | Seconds | CPU, one core | Fresh frames/s | Gaps over 50 ms | Longest gap, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Combat, 640×480 | 1310.288 | 42.97% | 60.04 | 2 | 66.47 |
+| Interiors, 640×480 | 508.161 | 33.57% | 59.94 | 8 | 69.49 |
+| World map, 640×480 | 255.773 | 33.21% | 59.64 | 15 | 82.92 |
+| Dungeons, 640×480 | 218.561 | 33.33% | 60.00 | 3 | 52.13 |
+| Mercenary village, 1920×1080 | 181.611 | 66.06% | 59.94 | 2 | 50.57 |
+| Other settlement windows, 640×480 | 119.328 | 32.15% | 59.69 | 3 | 67.02 |
+
+**Combat.** Combat took 51.4% of process CPU time. The first eleven fights averaged 42.91% and the next eleven 43.08%, both at 60.04 fresh frames/s. The [build 34 route](#iphone-16-build-34-ordinary-play) averaged 43.12% in eleven different battles. The routes cannot establish a speedup. Within combat windows, 78,669 fresh frames and 26,102 skipped sequence numbers imply 79.96 sequence advances/s, with 24.91% skipped. The full managed battles recorded 105,033 logical frames, including window boundaries. Preserve all logical steps when testing less frequent image preparation.
+
+Of 1,660 managed intervals with HP loss, the longest was 19 ms in whole milliseconds. Four other managed intervals exceeded 50 ms. Three coincided with a generation-0 collection. The counters cannot align them with the two long Metal intervals or establish a cause. One of 7,240 combat sound buffers took over 50 ms to schedule (54.55 ms). Audibility was not measured.
+
+**Village.** The iPhone package has one 1080p settlement, `01MERCEN`. A 75.7-second stretch averaged 70.67% CPU. Across all 1080p settlement windows, frame acquisition and texture upload together took 3.54 ms per fresh frame, compared with 0.72 ms in 640×480 settlement windows. These are elapsed times including possible waits. The share of settlement time at 1080p changed from 29.1% in build 34 to 60.3% in build 36. Hold scene, animation, resolution and input constant when testing partial updates.
+
+**Map.** Five of the session’s 37 long gaps occurred on the map between 35:40 and 36:20 elapsed. The worst spanned five draw callbacks between consecutive sequence numbers. The callbacks spent a combined 21.81 ms in the block covering UI refresh and input. Another 59.00 ms elapsed between callbacks. GPU time was 0.48 ms. No window reported a missing drawable. Record the relative timing of input, Core publication and frame acquisition before assigning a cause. Only the worst interval per window has a detailed breakdown.
+
+**Power and memory.** All 377 samples showed unplugged power with Low Power Mode off. Brightness varied from 25% to 50% and volume from 25% to 20%. The only battery change was from 100% to 95%, first observed at 44:02. A matched test spanning multiple level changes is still required. Thermal state stayed at 0 in all measured windows. Peak RSS reached 360.5 MiB by 29:59 and stayed there for the remaining 16:24. Measure retained memory separately. See the [next checks](OptimizationPlan.md#приоритеты-после-сборки-37).
+
+## iPhone 16 build 37 ordinary play
+
+December 20, 2026. AtriaProbe 0.19.3-ios.3, iOS 27.2.1. Two sessions included 1,096.859 and 2,602.079 seconds in the foreground, including menus and pauses. The 507 measured windows covered 3,613.197 seconds (97.68%). Both sessions resumed outside combat. The player separately confirmed correct behavior when resuming active and paused combat on iPhone. This manual check closes [stage 3](OptimizationPlan.md#3-ввести-игровые-часы-и-планировщик). Both launches recorded `pause` before `main`. Check the visible screen and the initial focus events together.
+
+| Scene and frame size | Seconds | CPU, one core | Fresh frames/s | Gaps over 50 ms | Longest gap, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Combat, 640×480 | 1134.479 | 42.75% | 60.04 | 1 | 62.93 |
+| Interiors, 640×480 | 837.232 | 33.64% | 59.95 | 10 | 132.51 |
+| World map, 640×480 | 509.267 | 32.92% | 59.81 | 12 | 69.09 |
+| Dungeons, 640×480 | 347.121 | 32.31% | 60.06 | 0 | 30.46 |
+| Mercenary village, 1920×1080 | 32.088 | 63.57% | 59.71 | 1 | 60.41 |
+| Other settlement windows, 640×480 | 263.691 | 32.23% | 59.81 | 2 | 65.96 |
+
+**Combat.** All 18 fights used B. Across combat windows, Metal received 68,112 fresh frames and skipped 22,606 intermediate sequence numbers (24.92%). The longest of 1,092 managed intervals with HP loss was 22 ms. Three fights had a maximum dispatch delay above 25 ms, peaking at 67.629 ms. A per-fight maximum cannot tell how often the schedule shifted or how much time was lost. Routes differed from build 36.
+
+**Frame delivery.** Across all scenes 28 gaps exceeded 50 ms in 27 windows. For each window's worst gap, the sequence advanced by one over three to eight Metal callbacks. The longest gap occurred in an interior shortly after returning to the app. No window reported a missing drawable. Distinguish a cached static frame from a delayed response before counting visible stalls.
+
+**Memory and power.** Peak RSS rose from about 314 to 384 MiB late in the second session. Check current resident and managed memory on repeated visits. Battery readings were 90% to 90% and 75% to 65%. The last drop from 70% to 65% was first observed after a 9 min 36 s interruption. These readings cannot establish foreground consumption per hour.
 
 ## PC scene clocks and scheduling
 
