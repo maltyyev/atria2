@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Atria.Core.Game.Combat;
 using Atria.Core.Resources;
+using Atria.Core.Runtime.Timing;
 using Trial = Tests.Core.Combat.CombatBurstComparison.Trial;
 
 namespace Tests.Core.Combat;
@@ -141,6 +142,30 @@ internal static class CombatReplay
         Compare(root, samples, "spell+wave", true, 12_000);
     }
 
+    /// <summary>Compare actual spell and wave dispatch under a stalled clock against exact 12/13 ms deadlines.</summary>
+    internal static void CheckFixedClock(string root)
+    {
+        var queue = new SceneScheduler(1);
+        queue.Schedule(queue.Owner(0), 0, StepPhase.Actors, ScheduledAction.Simulate, 12_500);
+        var samples = new List<Sample>();
+        void Record(ScheduledStep step)
+        {
+            int n = samples.Count;
+            uint expectedMs = (uint)(n / 2 * 25 + n % 2 * 12);
+            if (step.DueUs / 1000 != expectedMs) throw new InvalidOperationException("The exact clock drifted from B.");
+            samples.Add(new(expectedMs, -1, 0, 0));
+        }
+        // Six steps per ordinary wake. The simulated stall spans sixty steps.
+        for (long wake = 0; wake <= 12_000_000; wake += 75_000)
+        {
+            if (wake is > 3_000_000 and < 3_750_000) continue;
+            while (!queue.RunBatch(wake, Record)) { }
+        }
+        if (samples.Count != 961 || queue.MaxLatenessUs != 737_500)
+            throw new InvalidOperationException("The stall changed the simulation timeline.");
+        Compare(root, samples, "spell+wave", true, 12_000, 0);
+    }
+
     /// <summary>Keep both worlds independent, including input history, RNG, resources and sound order.</summary>
     private static void Compare(string root, List<Sample> samples, string name, bool auto, uint duration, int? displayHz = null)
     {
@@ -150,6 +175,7 @@ internal static class CombatReplay
         var left = Open(root, a, auto);
         var right = Open(root, b, auto);
         left.Ui.Schedule.Diagnostic80Hz = right.Ui.Schedule.Diagnostic80Hz = true;
+        var scheduled = new SceneScheduler(1);
         int party = a.Entry.Runtime.Scene.PartyStartIndex;
         if (name == "spell+wave")
         {
@@ -191,6 +217,8 @@ internal static class CombatReplay
             try
             {
                 if (!left.Ui.Schedule.IsDue(a.Now)) throw new InvalidDataException("Input precedes deadline.");
+                if (!right.Ui.Schedule.TryBeginStep(scheduled, b.Now * 1000L))
+                    throw new InvalidDataException("Scheduled B missed a recorded opportunity.");
                 var x = left.OuterOpportunity();
                 var y = right.OuterOpportunity(present: displayHz is null);
                 if (x != y || x.SampledMilliseconds != a.Now || left.Ui.Schedule.Deadline != right.Ui.Schedule.Deadline)

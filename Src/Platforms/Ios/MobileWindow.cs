@@ -133,6 +133,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
     {
         lock (sync)
         {
+            if (active && (size != (width, height) || !requestedFocus)) SignalInput();
             size = (width, height);
             requestedFocus = active;
             if (!active)
@@ -202,7 +203,15 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
             SignalInput();
         }
     }
-    public void SubmitText(string value) { if (focused) text.Enqueue(value); }
+    public void SubmitText(string value)
+    {
+        lock (sync)
+        {
+            if (!focused) return;
+            text.Enqueue(value);
+            SignalInput();
+        }
+    }
     public void SubmitPointer(int x, int y, bool down)
     {
         lock (sync)

@@ -51,6 +51,9 @@ internal static class PortableTestSuite
         Console.WriteLine(Tests.Core.Combat.CombatAttributeDomainTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatInfoModelTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatExecutionHostTests.Run(resourceRoot));
+#if ATRIA_FRAME_STATS
+        Tests.Core.Combat.CombatReplay.CheckFixedClock(resourceRoot);
+#endif
         Console.WriteLine(Tests.Core.Combat.CombatEncounterDiagnostic.Run(resourceRoot, false));
         Console.WriteLine(Tests.Core.Combat.CombatTransitionTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatOutcomeTests.Run(resourceRoot));

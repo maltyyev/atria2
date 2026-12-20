@@ -8,6 +8,7 @@ using Atria.Core.Presentation.Sprites;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 using Atria.Core.Resources.World;
+using Atria.Core.Runtime.Timing;
 using Tests.Core.Combat;
 using Tests.Core.Localization;
 using Tests.Core.Persistence;
@@ -93,6 +94,7 @@ public static class ExplorationTests
         Check(ExplorationRules.Reveal(map, state, 9, 0) && state.ResourceCounterDc88 == 0, "One resource consumed on reveal.");
         // Dedicated cleared movement fixture, independent ANI offsets and timer boundary.
         raw[313 + 9 * 328] = 1;
+        CheckScheduledTravel(Map());
         map = Map();
         state = new GameState
         {
@@ -185,6 +187,54 @@ public static class ExplorationTests
         arrival = new(state, Map(), rng, 6);
         Check(arrival.CompleteStep(_ => false) == null && rng.Calls == 1 && state.Globals[73] == 11, "Native encounter quota consumes roll but queues no battle.");
         return "Exploration: CRT vector, byte-day/calendar, ordered events, flattened reveal/fog, animation deadline/displacement and encounter-order/quota fixtures passed; original runtime parity pending.";
+    }
+
+    /// <summary>Walk without presentation. Reload mid-step and rebuild the strict timer from the saved pose.</summary>
+    private static void CheckScheduledTravel(WorldMapContext map)
+    {
+        long device = 0;
+        var clock = new MonotonicModalClock(() => device);
+        var queue = new SceneScheduler(1);
+        var state = new GameState { WorldX = 4, WorldY = 4, Year = 1450, Month = 12, Day = 30, Money = 6 };
+        ExplorationController Open(int steps) => new(state, map, AnimationFixture(), new(1), _ => false, travelSteps: steps);
+        var actor = Open(0);
+        if (actor.BeginTravel(WorldDirection.Left) != TravelStartResult.Started)
+            throw new InvalidOperationException("Scheduled travel did not start.");
+
+        void Arm() => queue.Schedule(queue.Owner(0),
+            SceneScheduler.ResolveMilliseconds(clock.GameMicroseconds, actor.CaptureRuntime().MovementDeadline, strictlyAfter: true),
+            StepPhase.Actors, ScheduledAction.Move);
+        Arm();
+        int sounds = 0, arrivals = 0;
+        for (int frame = 0; frame < 20 && actor.Moving; frame++)
+        {
+            if (frame == 4)
+            {
+                var snapshot = actor.CaptureRuntime();
+                long due = queue.NextDueUs;
+                clock.Pause();
+                device += 10_000_000;
+                clock.Continue();
+                queue.Reset();
+                actor = Open(snapshot.TravelSteps);
+                actor.RestoreRuntime(snapshot);
+                Arm();
+                if (due != queue.NextDueUs || state.Money != 6 || state.Day != 30)
+                    throw new InvalidOperationException("Restoring travel moved the deadline or charged early.");
+            }
+            device += queue.NextDueUs - clock.GameMicroseconds - 1;
+            if (queue.TryTake(clock.GameMicroseconds, out _)) throw new InvalidOperationException("Travel advanced at equality.");
+            device++;
+            if (!queue.TryTake(clock.GameMicroseconds, out var step) || step.DueUs != (1 + frame * 31) * 1000L)
+                throw new InvalidOperationException("Travel was quantized to the wrong clock.");
+            var movement = actor.AdvanceAnimation(() => clock.Milliseconds);
+            if (movement.PlayWalkSound) sounds++;
+            if (movement.Arrived) arrivals++;
+            else Arm();
+        }
+        if (arrivals != 1 || sounds != 1 || queue.Count != 0 || actor.TravelSteps != 1 || state.WorldX != 3 ||
+            state.WorldY != 4 || state.Year != 1451 || state.Month != 1 || state.Day != 1 || state.Money != 1)
+            throw new InvalidOperationException("Scheduled arrival changed displacement, sound, calendar or cost.");
     }
 
     private static void Put(byte[] bytes, int offset, int value) => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset, 4), value);

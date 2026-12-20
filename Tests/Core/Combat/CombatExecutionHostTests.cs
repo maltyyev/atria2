@@ -8,6 +8,7 @@ using Atria.Core.Presentation.Exploration;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Audio;
 using Atria.Core.Runtime.Audio;
+using Atria.Core.Runtime.Timing;
 
 namespace Tests.Core.Combat;
 
@@ -194,19 +195,29 @@ public static class CombatExecutionHostTests
         execution.ApplyFrameEffect(party, 107, 0, now);
         int start = (int)now;
         Check(scene.NextStatusExpiry == start + (actor.Rank + 5) * 4000, "A new spell did not wake the expiry pass.");
+        var wake = new SceneScheduler(1);
+        uint NextExpiry()
+        {
+            long due = SceneScheduler.ResolveMilliseconds(start * 1000L, (uint)scene.NextStatusExpiry);
+            wake.Schedule(wake.Owner(0), due, StepPhase.Status, ScheduledAction.Expire);
+            Check(!wake.TryTake(due - 1, out _) && wake.NextDueUs == due, "Status expiry fired early.");
+            if (!wake.TryTake(due, out var step)) throw new InvalidOperationException("Lost status expiry.");
+            return (uint)(step.DueUs / 1000);
+        }
         scene.InsertStatus(actor.StatusBank, 7, 0, 0, start + 2, 0, start);
         scene.InsertStatus(actor.StatusBank, 7, 0, 0, start + 5, 0, start);
         scene.InsertStatus(global, 16, 1, 0, start + 3, 0, start);
-        now += 2;
+        now = NextExpiry();
+        Check(now == start + 2, "The cached wake for the previous spell moved.");
         host.OuterOpportunity();
         Check(actor.CriticalBonus != 0 && scene.NextStatusExpiry == start + 3, "A refreshed spell expired at its old deadline.");
 
         Array.Clear(global);
-        now++;
+        now = NextExpiry();
         host.OuterOpportunity();
         Check(actor.CriticalBonus != 0 && scene.NextStatusExpiry == start + 5, "Clearing a global spell lost the personal deadline.");
         scene.InsertStatus(global, 16, 1, 0, start + 5, 0, start);
-        now += 2;
+        now = NextExpiry();
         host.OuterOpportunity();
         Check(actor.CriticalBonus == 0 && global[0].Deadline == 0 && scene.NextStatusExpiry == int.MaxValue,
             "Personal and global spells must both expire on the deadline.");

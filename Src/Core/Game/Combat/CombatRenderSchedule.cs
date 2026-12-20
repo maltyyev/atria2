@@ -1,4 +1,6 @@
 using Atria.Core.Resources;
+using Atria.Core.Runtime.Timing;
+
 namespace Atria.Core.Game.Combat;
 
 /// <summary>0x4083d0/0x407fe0 logical-render clock. It is not an actor simulation frequency.</summary>
@@ -21,6 +23,15 @@ public sealed class CombatRenderSchedule
     // Session-only experiment. Keep the user's saved combat speed intact.
     internal bool Diagnostic80Hz { get; set; }
     private bool longInterval;
+
+    /// <summary>Arm one B opportunity on its dedicated queue. Early signals leave it pending.</summary>
+    internal bool TryBeginStep(SceneScheduler steps, long nowUs)
+    {
+        if (steps.Count == 0)
+            steps.Schedule(steps.Owner(0), SceneScheduler.ResolveMilliseconds(nowUs, Deadline),
+                StepPhase.Actors, ScheduledAction.Simulate);
+        return steps.TryTake(nowUs, out _);
+    }
 #endif
 
     public CombatRenderSchedule(uint initialSample, int initialPeriod = MinimumPeriod)
@@ -35,7 +46,13 @@ public sealed class CombatRenderSchedule
     }
 
     //0x40849c/0x40849e: original signed CMP/JL, including the original signed-tick boundary behavior.
-    public bool IsDue(uint sampledNow) => unchecked((int)sampledNow) >= unchecked((int)Deadline);
+    public bool IsDue(uint sampledNow)
+    {
+#if ATRIA_FRAME_STATS
+        if (Diagnostic80Hz) return unchecked((int)(sampledNow - Deadline)) >= 0;
+#endif
+        return unchecked((int)sampledNow) >= unchecked((int)Deadline);
+    }
     /// <summary>Invoke after stateful render, global UI and native presentation. No replay of missed renders.</summary>
     public void CompleteLogicalRender(uint sampledNow)
     {

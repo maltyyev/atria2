@@ -12,13 +12,48 @@ public interface IModalClock
     void Yield();
 }
 
+/// <summary>Project a single monotonic clock onto foreground time and unpaused game time.</summary>
 public sealed class MonotonicModalClock : IModalClock
 {
-    private readonly Stopwatch clock = Stopwatch.StartNew();
-    public uint Milliseconds => unchecked((uint)clock.ElapsedMilliseconds);
+    private readonly Stopwatch watch = Stopwatch.StartNew();
+    private readonly Func<long>? device;
+    private long suspendedAt, pausedAt, backgroundUs, pausedUs;
+    private bool suspended, paused;
 
-    public void Pause() => clock.Stop();
-    public void Continue() => clock.Start();
+    public MonotonicModalClock() { }
+
+    internal MonotonicModalClock(Func<long> deviceMicroseconds) => device = deviceMicroseconds;
+
+    /// <summary>Monotonic elapsed time for local waits. Platform input keeps its own timestamp origin.</summary>
+    internal long DeviceMicroseconds => device?.Invoke() ?? watch.Elapsed.Ticks / 10;
+
+    /// <summary>Menus keep running during a game pause. Background time advances neither timeline.</summary>
+    internal long PresentationMicroseconds => (suspended ? suspendedAt : DeviceMicroseconds) - backgroundUs;
+    internal long GameMicroseconds => (paused ? pausedAt : PresentationMicroseconds) - pausedUs;
+    public uint Milliseconds => unchecked((uint)(GameMicroseconds / 1000));
+
+    internal void SetSuspended(bool value)
+    {
+        if (suspended == value) return;
+        if (value) suspendedAt = DeviceMicroseconds;
+        else backgroundUs += DeviceMicroseconds - suspendedAt;
+        suspended = value;
+    }
+
+    public void Pause()
+    {
+        if (paused) return;
+        pausedAt = PresentationMicroseconds;
+        paused = true;
+    }
+
+    public void Continue()
+    {
+        if (!paused) return;
+        pausedUs += PresentationMicroseconds - pausedAt;
+        paused = false;
+    }
+
     public void Yield() => Thread.Sleep(1);
 }
 

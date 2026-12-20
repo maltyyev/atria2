@@ -6,6 +6,7 @@ using Atria.Core.Presentation.Combat;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
+using Atria.Core.Runtime.Timing;
 
 namespace Tests.Core.Combat;
 
@@ -27,10 +28,16 @@ public static class CombatFrameSoundTests
             actor.State.FrameIndex = 10;
             actor.Animation.RebindFromFrameCounter();
             List<int> runtimeSounds = [];
-            CombatAnimationRuntime.Advance(actor, new GameState(), 32, 0, () => 0, runtimeSounds.Add,
-                _ => { }, (_, _) => { }, _ => { }, () => { }, new CombatCameraShake());
-            Check(runtimeSounds.SequenceEqual(new[] { expectedSound }) && actor.State.FrameIndex == 11,
-                "Real animation runtime must advance past the formerly crashing frame.");
+            var markers = new SceneScheduler(1);
+            markers.Schedule(markers.Owner(0), actor.State.AnimationDeadline * 1000L, StepPhase.Actors, ScheduledAction.AttackMarker);
+            Check(!markers.TryTake(31_999, out _), "Strike started early.");
+            // The display missed several frames. Execute the original marker at its own time once.
+            markers.RunBatch(100_000, step => CombatAnimationRuntime.Advance(actor, new GameState(),
+                (uint)(step.DueUs / 1000), 0, () => 0, runtimeSounds.Add,
+                _ => { }, (_, _) => { }, _ => { }, () => { }, new CombatCameraShake()));
+            Check(runtimeSounds.SequenceEqual(new[] { expectedSound }) && actor.State.FrameIndex == 11 &&
+                actor.State.HitLatch == 1 && actor.State.AnimationDeadline == 64 && !markers.TryTake(100_000, out _),
+                "A skipped display lost, duplicated or retimed the real strike marker.");
         }
 
         using var archive = BinderArchive.Open(Path.Combine(resourceRoot, "ANI.000"));

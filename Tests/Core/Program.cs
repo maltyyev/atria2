@@ -16,6 +16,7 @@ public static class CoreProbeChecks
 {
     public static void Run()
     {
+        Timing.SceneSchedulerTests.Run();
         Console.WriteLine(Tests.Core.Presentation.ArtworkSceneAssetsTests.Run());
         InputEdges();
         Console.WriteLine(GamepadRearmTests.Run());
@@ -180,6 +181,11 @@ internal static class Program
 {
     private static void Main(string[] args)
     {
+        if (args is ["--scheduler-cost"])
+        {
+            Timing.SceneSchedulerTests.Measure();
+            return;
+        }
 #if ATRIA_FRAME_STATS
         if (args is [var assets, "--record-combat-b"])
         {

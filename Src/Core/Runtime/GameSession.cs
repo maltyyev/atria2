@@ -58,7 +58,8 @@ public sealed partial class GameSession : IScriptEffects
     private readonly MusicController music;
     private readonly IBufferedSoundEffect[] effects;
     private readonly ControlBindings bindings;
-    private readonly ModalFrameGate gate = new(new MonotonicModalClock(), 0);
+    private readonly MonotonicModalClock clock = new();
+    private readonly ModalFrameGate gate;
     private readonly NativeDialogueFrameHost host;
     private MenuNavigation menuNavigation = null!;
     private readonly DialogueRuntime dialogue;
@@ -114,6 +115,7 @@ public sealed partial class GameSession : IScriptEffects
         GameHostServices services
     )
     {
+        gate = new(clock, 0);
         this.root = root;
         scenarioPrograms = new(root);
         hostServices = services ?? throw new ArgumentNullException(nameof(services));

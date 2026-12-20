@@ -19,6 +19,7 @@ using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 using Atria.Core.Resources.Localization;
 using Atria.Core.Runtime.Input;
+using Atria.Core.Runtime.Timing;
 
 namespace Atria.Core.Runtime;
 
@@ -220,6 +221,7 @@ public sealed partial class GameSession
 #if ATRIA_FRAME_STATS
         bool frameLocked = oneStepPerFrame && waiter is not null;
         combat.Ui.Schedule.Diagnostic80Hz = frameLocked;
+        var steps = frameLocked ? new SceneScheduler(1) : null;
         // A 60 Hz screen can take the latest completed image without blocking the 80 Hz simulation.
         if (frameLocked && presenter is IFrameWaitLimiter limiter)
             limiter.WaitBudgetMilliseconds = () => blockingControls || combat.Coordinator.NativePause ? 17 : 0;
@@ -248,24 +250,24 @@ public sealed partial class GameSession
             {
 #if ATRIA_FRAME_STATS
                 // An early input signal leaves its edge queued. Only the due frame may run an actor pass.
-                if (frameLocked && window.Focused && !controls.FocusPauseRequested)
+                if (steps is not null && window.Focused && !controls.FocusPauseRequested)
                 {
-                    uint now = gate.Clock.Milliseconds;
-                    if (!combat.Ui.Schedule.IsDue(now))
+                    long nowUs = clock.GameMicroseconds;
+                    if (!combat.Ui.Schedule.TryBeginStep(steps, nowUs))
                     {
-                        int delay = (int)Math.Min(17u, unchecked(combat.Ui.Schedule.Deadline - now));
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
-                        waiter!.WaitForInput(delay);
+                        int delay = steps.Wait(waiter!, nowUs);
                         combat.Execution.Timings.IdleWait(start, delay);
                         continue;
                     }
                 }
+                else if (steps is { Count: > 0 }) steps.Invalidate(0);
 #endif
                 var pass = combat.OuterOpportunity();
                 outer++;
 #if ATRIA_FRAME_STATS
                 if (pass.LogicalFrameProduced && benchmarkScene is not null && BenchmarkFrame(combat, outer))
-                    return default;
+                    break;
 #endif
                 // Pump once after the display wait before deciding whether the simulation can rest.
                 if (waiter is not null && !pass.LogicalFrameProduced)
@@ -288,6 +290,10 @@ public sealed partial class GameSession
             }
         }
 
+#if ATRIA_FRAME_STATS
+        if (steps is not null) Console.WriteLine($"CombatClock maxLatenessUs={steps.MaxLatenessUs}.");
+        if (!combat.Coordinator.Completed) return default; // Timed benchmark ended mid-round.
+#endif
         Console.WriteLine($"Diagnostic combat: original untimed opportunities={outer}, frozenRenders={frozen}, logicalFrames={combat.Coordinator.FrameSerial}, return={combat.Coordinator.TerminalResult!.Value.ReturnCode}. Production cadence remains unverified.");
         return combat.Coordinator.TerminalResult!.Value;
     }

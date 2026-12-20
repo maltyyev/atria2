@@ -87,6 +87,7 @@ public sealed partial class GameSession
     private void PollSessionInput()
     {
         CheckLifetime();
+        clock.SetSuspended(!host.Focused);
         var mobileChannel = window as IMobileUiChannel;
         if (mobileChannel is not null) PublishMobileUiSnapshot(mobileChannel);
         controls?.Poll(window);
@@ -107,7 +108,7 @@ public sealed partial class GameSession
 
         if (controls?.FocusPauseRequested == true)
         {
-            ((MonotonicModalClock)gate.Clock).Pause();
+            clock.Pause();
         }
 
         if (controls?.FocusPauseRequested == true && host.Focused && !blockingControls)
@@ -132,7 +133,6 @@ public sealed partial class GameSession
     private void ShowPause(bool battle, CombatExecutionHost? combat = null)
     {
         blockingControls = true;
-        var clock = (MonotonicModalClock)gate.Clock;
         clock.Pause();
         controls.StopVibration();
         controls.Clear();
@@ -239,7 +239,6 @@ public sealed partial class GameSession
 
     private void ShowMoveReference(int party, bool alreadyPaused = false)
     {
-        var clock = (MonotonicModalClock)gate.Clock;
         clock.Pause();
         controls.StopVibration();
         controls.Clear();
@@ -308,6 +307,7 @@ public sealed partial class GameSession
             while (!closed())
             {
                 window.Pump();
+                clock.SetSuspended(!host.Focused);
                 CheckLifetime();
                 if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
                 controls.Poll(window);
@@ -321,7 +321,8 @@ public sealed partial class GameSession
                 updateAndDraw();
                 if (window is IMobileUiChannel updatedMobileChannel) PublishMobileUiSnapshot(updatedMobileChannel);
                 host.Present();
-                Thread.Sleep(8);
+                if (window is IInputWait waiter) waiter.WaitForInput(8);
+                else Thread.Sleep(8);
             }
         }
         finally

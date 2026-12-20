@@ -1088,3 +1088,32 @@ The only retained snapshot belongs to the serial combat owner. Asking for pixels
 ### Allocation check with every image requested
 
 Three alternating [diagnostic cost runs](#cost-of-core-diagnostics) per revision used the existing build 34 PC binary and the stage 2 binary. Over 3,001 steps, the control allocated 36,052,832 bytes on the calling thread in each run. The revised code allocated 35,017,312, 35,004,976 and 35,004,976 bytes. The median fell by 1,047,856 bytes (2.91%). The particle pass appends directly to the reused sprite list and keeps the transform and input delegates for the battle. Every run ended on the same image digest and 4,335 random calls. This is cumulative allocation, independent of peak resident memory. Other builds and replays were running concurrently, so CPU timings from these runs are unsuitable for estimating a speedup.
+
+## PC scene clocks and scheduling
+
+The [stage 3 clock](../Src/Core/Runtime/Timing/ModalFrameGate.cs) keeps foreground time running in pause menus. It subtracts suspended intervals once, including when a pause spans the whole suspension. Device timestamps retain their own origin. The [scene scheduler](../Src/Core/Runtime/Timing/SceneScheduler.cs) runs on the simulation thread. A scene owns its slots. Invalidate a slot before reusing it and rebuild pending deadlines from retained state on load. Each entry contains values only. Relative 32-bit deadlines must fall within half the counter range of the current time.
+
+The live diagnostic B loop waits for one opportunity at a time. Its period still alternates between 12 and 13 ms. A wake at least 25 ms late retains the existing rebase policy. `CombatClock maxLatenessUs` records the largest delay observed at dispatch in one round. An early input wake preserves the queued edge and rechecks the clock. The legacy A schedule, combat rules and saved periods remain in effect. The independent clock and bounded catch-up policy run in tests until the separate cadence experiment.
+
+Run from the repository root in PowerShell. Build the test runner with instrumentation to include the fixed-clock encounter and the recorded B comparison.
+
+```powershell
+dotnet build Tests/Core/Atria.Core.Tests.csproj -c Release -p:ATRIA_FRAME_STATS=1
+if ($LASTEXITCODE) { throw 'Build failed' }
+$test = 'Tests/Core/bin/Release/net10.0/Atria.Core.Tests.dll'
+dotnet $test Assets/Game Assets/Music
+if ($LASTEXITCODE) { throw 'Portable checks failed' }
+dotnet $test --scheduler-cost
+if ($LASTEXITCODE) { throw 'Scheduler check failed' }
+$actual = dotnet $test Assets/Game --replay-combat-b Tests/Core/Combat/Build33B.samples.csv
+if ($LASTEXITCODE) { throw 'Replay failed' }
+if (Compare-Object (Get-Content Tests/Core/Combat/Build33B.expected.txt) $actual) { throw 'Compare with the same artwork and HUD revision' }
+dotnet $test Assets/Game --combat-display-rates Tests/Core/Combat/Build33B.samples.csv
+if ($LASTEXITCODE) { throw 'Display comparison failed' }
+```
+
+- The four [recorded comparisons](Core/Combat/CombatReplay.cs) matched the stage 2 reference over 14,056 steps. The ten display comparisons passed, including repeated frames, irregular requests and no presentation. When testing an unrelated visual change, record a reference on the same visual revision first. Keep the historical file intact.
+- With a separate 12,500 µs timer the spell and reinforcement case produced 961 samples from zero through 12 seconds inclusive. A simulated 750 ms gap delayed the first outstanding step by 737,500 µs. All 60 due steps ran in batches of at most eight. The result included 167 sound commands and 1,047 random calls without drawing. This synthetic timeline differs from the recorded B timeline.
+- [Strike](Core/Combat/CombatFrameSoundTests.cs) dispatch retained the 32 ms marker and the next deadline of 64 ms despite observation at 100 ms. [Travel](Core/Exploration/ExplorationTests.cs) advanced on millisecond 1 and then every 31 ms under a strict comparison. A mid-step pause, reset and restore produced one arrival, one footstep, one day and one five-gold payment.
+- [The queue measurement](Core/Timing/SceneSchedulerTests.cs) warms up 100,000 recurring dispatches, then reports the median of five runs of 100,000. Removing one entry, scanning for the next and rearming took 55.0, 261.9 and 341.8 ns per dispatch with 1, 16 and 64 active entries on this Windows run. All three steady-state loops allocated zero managed bytes on the calling thread. This excludes setup, queue growth and gameplay handlers. CPU and energy on the phone require a separate device run.
+- [Mobile checks](Ios/Program.cs) exercise a signal before sleep, a signal during sleep, text, resize, focus loss, resume and shutdown on the managed iOS adapter. Actual frame consumption still uses the presenter's completion signal. When adding an asynchronous scene operation, wake the owning loop on completion and recheck its queue before waiting again.
