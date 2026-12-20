@@ -1,6 +1,18 @@
 using Atria.Core.Game.Progression;
 namespace Atria.Core.Contracts.Presentation;
 
+#if ATRIA_FRAME_STATS
+/// <summary>Device milliseconds for the main scene step. No input payload or save contents are retained.</summary>
+public readonly record struct SceneStepTiming(string Scene, long Start, long End, long? Captured, long? Taken,
+    bool Moving, bool Saved, int Collections);
+
+/// <summary>Allows the diagnostic host to correlate scene work with acquisition of the next image.</summary>
+public interface ISceneStepObserver
+{
+    void ObserveStep(SceneStepTiming timing);
+}
+#endif
+
 /// <summary>Lets a scene limit a blocking presenter to the time left before its next update.</summary>
 public interface IFrameWaitLimiter
 {

@@ -35,11 +35,12 @@ struct PhysicalPadSample {
 /// Maps connected controller identities to stable shared gamepad slots.
 @MainActor final class ControllerInput {
     private var slotControllers = [GCController?](repeating: nil, count: 4)
-    private var pendingDisconnect = [Bool](repeating: false, count: 4)
-    private var rosterNeedsRefresh = false
+    private let publish: (PhysicalPadSample) -> Void
+    private var active = false
     private var observers: [NSObjectProtocol] = []
 
-    init() {
+    init(publish: @escaping (PhysicalPadSample) -> Void) {
+        self.publish = publish
         refreshRoster()
         let center = NotificationCenter.default
         for name in [Notification.Name.GCControllerDidConnect, Notification.Name.GCControllerDidDisconnect] {
@@ -49,19 +50,17 @@ struct PhysicalPadSample {
         }
     }
 
-    /// Send one disconnect edge per removed controller. Empty slots have nothing to publish.
-    func sample(_ slot: Int) -> PhysicalPadSample? {
-        if rosterNeedsRefresh {
-            rosterNeedsRefresh = false
-            refreshRoster()
+    /// Restore the current state once on activation. Subsequent changes arrive without Metal.
+    func setActive(_ enabled: Bool, resync: Bool = false) {
+        guard active != enabled || resync else { return }
+        active = enabled
+        if enabled {
+            for slot in slotControllers.indices where slotControllers[slot] != nil { send(slot) }
         }
-        if pendingDisconnect[slot] {
-            pendingDisconnect[slot] = false
-            rosterNeedsRefresh = true
-            return disconnected(slot)
-        }
-        guard let controller = slotControllers[slot] else { return nil }
-        guard let pad = controller.extendedGamepad else { return disconnected(slot) }
+    }
+
+    private func send(_ slot: Int) {
+        guard active, let pad = slotControllers[slot]?.extendedGamepad else { return }
         var buttons: UInt16 = 0
         if pad.dpad.up.isPressed { buttons |= PadButton.up }
         if pad.dpad.down.isPressed { buttons |= PadButton.down }
@@ -77,10 +76,10 @@ struct PhysicalPadSample {
         if pad.buttonB.isPressed { buttons |= PadButton.b }
         if pad.buttonX.isPressed { buttons |= PadButton.x }
         if pad.buttonY.isPressed { buttons |= PadButton.y }
-        return PhysicalPadSample(slot: Int32(slot), connected: 1, buttons: buttons,
+        publish(PhysicalPadSample(slot: Int32(slot), connected: 1, buttons: buttons,
             leftTrigger: trigger(pad.leftTrigger.value), rightTrigger: trigger(pad.rightTrigger.value),
             lx: axis(pad.leftThumbstick.xAxis.value), ly: axis(pad.leftThumbstick.yAxis.value),
-            rx: axis(pad.rightThumbstick.xAxis.value), ry: axis(pad.rightThumbstick.yAxis.value))
+            rx: axis(pad.rightThumbstick.xAxis.value), ry: axis(pad.rightThumbstick.yAxis.value)))
     }
 
     private func refreshRoster() {
@@ -88,17 +87,22 @@ struct PhysicalPadSample {
         let connected = Set(controllers.map(ObjectIdentifier.init))
         for slot in slotControllers.indices {
             if let controller = slotControllers[slot], !connected.contains(ObjectIdentifier(controller)) {
+                controller.extendedGamepad?.valueChangedHandler = nil
                 slotControllers[slot] = nil
-                pendingDisconnect[slot] = true
+                if active { publish(disconnected(slot)) }
             }
         }
         for controller in controllers where !slotControllers.contains(where: { $0 === controller }) {
             let preferred = slot(controller.playerIndex)
-            if let preferred, slotControllers[preferred] == nil, !pendingDisconnect[preferred] {
-                slotControllers[preferred] = controller
-            } else if let free = slotControllers.indices.first(where: { slotControllers[$0] == nil && !pendingDisconnect[$0] }) {
-                slotControllers[free] = controller
+            let free = slotControllers.indices.first { slotControllers[$0] == nil }
+            guard let slot = preferred.flatMap({ slotControllers[$0] == nil ? $0 : nil }) ?? free,
+                  let pad = controller.extendedGamepad else { continue }
+            slotControllers[slot] = controller
+            controller.handlerQueue = .main
+            pad.valueChangedHandler = { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.send(slot) }
             }
+            send(slot)
         }
     }
 

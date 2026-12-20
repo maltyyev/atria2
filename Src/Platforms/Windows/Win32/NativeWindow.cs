@@ -8,7 +8,7 @@ using Atria.Core.Runtime.Timing;
 namespace Atria.Platforms.Windows.Win32;
 
 /// <summary>Owned Win32 window. No simulation is advanced by the message pump.</summary>
-public sealed unsafe class NativeWindow : IGameWindow, IDisposable
+public sealed unsafe class NativeWindow : IGameWindow, IButtonEvents, IDisposable
 {
     private const int VirtualKeyCount = 256;
     private const uint PopupWindowStyle = 0x80000000;
@@ -49,7 +49,8 @@ public sealed unsafe class NativeWindow : IGameWindow, IDisposable
     {
         get; private set;
     }
-    public bool Focused { get; private set; } = true;
+    private volatile bool focused = true;
+    public bool Focused => focused;
     public bool[] Keys { get; } = new bool[VirtualKeyCount];
     public bool[] Pressed { get; } = new bool[VirtualKeyCount];
     private readonly System.Text.StringBuilder textInput = new();
@@ -61,6 +62,7 @@ public sealed unsafe class NativeWindow : IGameWindow, IDisposable
     }
     public bool[] ScanKeys => scanInput.Keys;
     public bool[] ScanPressed => scanInput.Pressed;
+    public ButtonEvents Buttons => scanInput.Buttons;
     public long KeyDownCount
     {
         get; private set;
@@ -178,6 +180,7 @@ public sealed unsafe class NativeWindow : IGameWindow, IDisposable
         Array.Clear(Pressed);
         textInput.Clear();
         Array.Clear(ScanPressed);
+        Buttons.Clear();
         Array.Clear(MousePressed);
         MouseWheelDelta = 0;
         Message msg;
@@ -215,7 +218,7 @@ public sealed unsafe class NativeWindow : IGameWindow, IDisposable
                     PostQuitMessage(0);
                     return 0;
                 case WindowMessage.ActivateApp:
-                    w.Focused = wp != 0;
+                    w.focused = wp != 0;
                     if (!w.Focused)
                     {
                         Array.Clear(w.Keys);
@@ -265,33 +268,39 @@ public sealed unsafe class NativeWindow : IGameWindow, IDisposable
                     if (!w.LeftButton)
                     {
                         w.MousePressed[0] = true;
+                        w.Buttons.Mouse(inputTime, 0, true);
                     }
 
                     w.LeftButton = true;
                     return 0;
                 case WindowMessage.LeftButtonUp:
+                    if (w.LeftButton) w.Buttons.Mouse(inputTime, 0, false);
                     w.LeftButton = false;
                     return 0;
                 case WindowMessage.RightButtonDown:
                     if (!w.RightButton)
                     {
                         w.MousePressed[1] = true;
+                        w.Buttons.Mouse(inputTime, 1, true);
                     }
 
                     w.RightButton = true;
                     return 0;
                 case WindowMessage.RightButtonUp:
+                    if (w.RightButton) w.Buttons.Mouse(inputTime, 1, false);
                     w.RightButton = false;
                     return 0;
                 case WindowMessage.MiddleButtonDown:
                     if (!w.MiddleButton)
                     {
                         w.MousePressed[2] = true;
+                        w.Buttons.Mouse(inputTime, 2, true);
                     }
 
                     w.MiddleButton = true;
                     return 0;
                 case WindowMessage.MiddleButtonUp:
+                    if (w.MiddleButton) w.Buttons.Mouse(inputTime, 2, false);
                     w.MiddleButton = false;
                     return 0;
                 case WindowMessage.MouseWheel:

@@ -143,9 +143,38 @@ public static class ControlRedesignTests
         }
     }
 
+    /// <summary>Expose one snapshot per sample and signal only after all three have reached the adapter.</summary>
+    private sealed class ScriptedPads : IGamepadDevice
+    {
+        public volatile bool Complete;
+        private int reads;
+        public PadSample Read(int slot)
+        {
+            if (slot != 0) return default;
+            if (++reads >= 4) Complete = true;
+            return new PadSample(true, reads == 2 ? (ushort)GamepadButtons.X : (ushort)0, 0, 0, 0, 0, 0, 0);
+        }
+
+        public void Vibrate(int slot, ushort left, ushort right) { }
+    }
+
+    /// <summary>A press and release while the game thread is idle must reach the next step exactly once.</summary>
+    private static void CheckSnapshotCapture(ControlBindings legacy)
+    {
+        var source = new ScriptedPads();
+        var window = new Window();
+        using var sampled = new Atria.Infrastructure.Input.SampledGamepads(source, window);
+        using var router = new InputRouter(ControlProfile.Defaults(legacy), legacy, sampled);
+        Check(SpinWait.SpinUntil(() => source.Complete, 3000), "No samples between game ticks.");
+        router.Poll(window);
+        Check(router.CombatInput.Press(0, CombatAction.Attack) && !router.CombatInput.Press(0, CombatAction.Attack)
+            && !router.CombatInput.Held(0, CombatAction.Attack), "Missed short snapshot press.");
+    }
+
     public static string Run(string root)
     {
         var legacy = ControlBindings.Parse(File.ReadAllBytes(Path.Combine(root, "BATTLE.CFG")));
+        CheckSnapshotCapture(legacy);
         var profile = ControlProfile.Defaults(legacy);
         var pad = new Pads();
         // Establish a neutral connected sample before checking normal button and axis routing.

@@ -54,7 +54,7 @@ public sealed class InputRouter : IDisposable
         GamepadButtons.DpadUp, GamepadButtons.DpadRight, GamepadButtons.DpadDown, GamepadButtons.DpadLeft
     ];
     private readonly ControlBindings legacy;
-    private readonly bool[] held = new bool[InputTokenCapacity], previous = new bool[InputTokenCapacity], pending = new bool[InputTokenCapacity], blocked = new bool[InputTokenCapacity];
+    private readonly bool[] held = new bool[InputTokenCapacity], previous = new bool[InputTokenCapacity], blocked = new bool[InputTokenCapacity];
     private readonly long[] repeat = new long[InputTokenCapacity], nextProbe = new long[PadCount], rumbleEnd = new long[PadCount];
     private readonly PadSample[] samples = new PadSample[PadCount];
     private readonly PadSample[] axisActivityBaselines = new PadSample[PadCount];
@@ -62,6 +62,43 @@ public sealed class InputRouter : IDisposable
     // Keep real connection samples visible while blocking held action tokens until neutral.
     private readonly bool[] waitForPadNeutral = new bool[PadCount];
     private bool wasFocused = true;
+    private bool observedFocus;
+    private readonly Presses[] pending = new Presses[InputTokenCapacity];
+    private long touchTime, activityTime;
+
+    /// <summary>Keep each unconsumed press until the scene takes it or clears its bindings.</summary>
+    private struct Presses
+    {
+        private Queue<long>? times;
+
+        public void Add(long time)
+        {
+            times ??= new();
+            if (times.Count < 255) times.Enqueue(time);
+        }
+
+        public bool Take(out long time)
+        {
+            time = 0;
+            return times is not null && times.TryDequeue(out time);
+        }
+
+        public void Clear() => times?.Clear();
+    }
+
+    /// <summary>Time of the last one-shot command accepted by a scene, in device milliseconds.</summary>
+    public long LastCommandTime { get; private set; }
+    public long LastCommandTakenAt { get; private set; }
+    public long CommandsTaken { get; private set; }
+
+    private bool Consume(ref Presses presses)
+    {
+        if (!presses.Take(out long time)) return false;
+        LastCommandTime = time;
+        LastCommandTakenAt = Environment.TickCount64;
+        CommandsTaken++;
+        return true;
+    }
     private long externalActivitySequence;
     private int lastWindowMouseX = int.MinValue, lastWindowMouseY = int.MinValue;
     private (int Width, int Height) lastWindowSize;
@@ -73,10 +110,10 @@ public sealed class InputRouter : IDisposable
     private bool mobileDirectionsAreMenu;
     private MobileTouchButtons mobileBlockedButtons;
     private bool mobileAxisBlocked;
-    private readonly int[] mobilePendingActions = new int[(int)GameAction.Count];
-    private readonly int[] mobilePendingQuick = new int[4];
-    private readonly int[] mobilePendingSelection = new int[Enum.GetValues<CombatSelectionInput>().Length];
-    private readonly int[] mobilePendingExperience = new int[Enum.GetValues<ExperienceInput>().Length];
+    private readonly Presses[] mobilePendingActions = new Presses[(int)GameAction.Count];
+    private readonly Presses[] mobilePendingQuick = new Presses[4];
+    private readonly Presses[] mobilePendingSelection = new Presses[Enum.GetValues<CombatSelectionInput>().Length];
+    private readonly Presses[] mobilePendingExperience = new Presses[Enum.GetValues<ExperienceInput>().Length];
     private int mobileQuickSector = -1;
     private InputActivity activityCandidate;
     private readonly int[] contextVersions = new int[2];
@@ -182,6 +219,7 @@ public sealed class InputRouter : IDisposable
     private void ApplyMobileTouchState(MobileTouchState state)
     {
         if (state.ContextId != mobileContextId) return;
+        touchTime = state.CapturedAt ?? Now;
         mobileBlockedButtons &= state.Buttons;
         if (state.LeftX == 0 && state.LeftY == 0) mobileAxisBlocked = false;
 
@@ -198,7 +236,7 @@ public sealed class InputRouter : IDisposable
             if ((pressed & MobileTouchButtons.A) != 0) QueueMobileAction(GameAction.Jump);
             int sector = (state.Buttons & MobileTouchButtons.B) != 0 && (mobileBlockedButtons & MobileTouchButtons.B) == 0
                 ? TouchSector(state.LeftX, state.LeftY) : -1;
-            if (sector >= 0 && sector != mobileQuickSector) mobilePendingQuick[sector] = Math.Min(255, mobilePendingQuick[sector] + 1);
+            if (sector >= 0 && sector != mobileQuickSector) mobilePendingQuick[sector].Add(touchTime);
             mobileQuickSector = sector;
         }
         else if (mobileOverlay == MobileOverlayKind.CombatSelection)
@@ -221,7 +259,7 @@ public sealed class InputRouter : IDisposable
         bool axisMoved = Math.Abs((int)state.LeftX - mobileTouch.LeftX) >= AxisHysteresis && Math.Abs((int)state.LeftX) >= Profile.DeadZone
             || Math.Abs((int)state.LeftY - mobileTouch.LeftY) >= AxisHysteresis && Math.Abs((int)state.LeftY) >= Profile.DeadZone;
         if (pressed != MobileTouchButtons.None || axisMoved)
-            RecordInputActivity(InputSourceKind.Touch, 0);
+            RecordInputActivity(InputSourceKind.Touch, 0, touchTime);
         mobileTouch = state;
     }
 
@@ -242,19 +280,9 @@ public sealed class InputRouter : IDisposable
         QueueMobileAction(action);
     }
 
-    private void QueueMobileAction(GameAction action)
-    {
-        ref int count = ref mobilePendingActions[(int)action];
-        if (count < 255) count++;
-    }
+    private void QueueMobileAction(GameAction action) => mobilePendingActions[(int)action].Add(touchTime);
 
-    private bool TakeMobileAction(GameAction action)
-    {
-        ref int count = ref mobilePendingActions[(int)action];
-        if (count == 0) return false;
-        count--;
-        return true;
-    }
+    private bool TakeMobileAction(GameAction action) => Consume(ref mobilePendingActions[(int)action]);
 
     internal bool TakeMobileTownPrevious() => mobileOverlay == MobileOverlayKind.Navigation && mobileDirectionsAreMenu
         && (TakeMobileAction(GameAction.MenuLeft) || TakeMobileAction(GameAction.MenuUp));
@@ -269,33 +297,17 @@ public sealed class InputRouter : IDisposable
         return TakeMobileAction(GameAction.MenuDown) ? -1 : 0;
     }
 
-    private void QueueMobileSelection(CombatSelectionInput input)
-    {
-        ref int count = ref mobilePendingSelection[(int)input];
-        if (count < 255) count++;
-    }
+    private void QueueMobileSelection(CombatSelectionInput input) => mobilePendingSelection[(int)input].Add(touchTime);
 
     internal bool TakeMobileCombatSelectionInput(CombatSelectionInput input)
-    {
-        if (mobileOverlay != MobileOverlayKind.CombatSelection) return false;
-        ref int count = ref mobilePendingSelection[(int)input];
-        if (count == 0) return false;
-        count--;
-        return true;
-    }
+        => mobileOverlay == MobileOverlayKind.CombatSelection && Consume(ref mobilePendingSelection[(int)input]);
 
-    private void QueueMobileExperience(ExperienceInput input)
-    {
-        ref int count = ref mobilePendingExperience[(int)input];
-        if (count < 255) count++;
-    }
+    private void QueueMobileExperience(ExperienceInput input) => mobilePendingExperience[(int)input].Add(touchTime);
 
     internal bool TakeMobileExperienceInput(ExperienceInput input)
     {
         if (mobileOverlay != MobileOverlayKind.ExperienceAllocation) return false;
-        ref int count = ref mobilePendingExperience[(int)input];
-        bool pressed = count != 0;
-        if (pressed) count--;
+        bool pressed = Consume(ref mobilePendingExperience[(int)input]);
         return pressed || (input switch
         {
             ExperienceInput.GiveFromSelectedHeld => IsMobileTouchHeld(MobileTouchButtons.Left),
@@ -363,11 +375,7 @@ public sealed class InputRouter : IDisposable
     }
 
     private bool TakeTouchQuick(int player, int slot)
-    {
-        if (player != 0 || mobileOverlay != MobileOverlayKind.Combat || mobilePendingQuick[slot] == 0) return false;
-        mobilePendingQuick[slot]--;
-        return true;
-    }
+        => player == 0 && mobileOverlay == MobileOverlayKind.Combat && Consume(ref mobilePendingQuick[slot]);
 
     public bool Connected(int slot) => slot >= 0 && samples[slot].Connected;
     internal bool ProfileMenuPressed() => Take(0x3c) || PadButtonPressed(3); // F2 / physical Y
@@ -407,7 +415,8 @@ public sealed class InputRouter : IDisposable
             window.MousePressed,
             mouseMoved,
             externalActivity,
-            window as IMobileUiChannel
+            window as IMobileUiChannel,
+            (window as IButtonEvents)?.Buttons
         );
         if (focused)
         {
@@ -424,7 +433,7 @@ public sealed class InputRouter : IDisposable
         bool focused,
         long now,
         ReadOnlySpan<bool> mousePressed = default
-    ) => Poll(keys, pressed, mouse, focused, now, mousePressed, false, default, null);
+    ) => Poll(keys, pressed, mouse, focused, now, mousePressed, false, default, null, null);
 
     private void Poll(
         ReadOnlySpan<bool> keys,
@@ -435,12 +444,13 @@ public sealed class InputRouter : IDisposable
         ReadOnlySpan<bool> mousePressed,
         bool mouseMoved,
         InputActivity externalActivity,
-        IMobileUiChannel? mobileChannel)
+        IMobileUiChannel? mobileChannel,
+        ButtonEvents? buttons)
     {
         hasActivityCandidate = false;
         hasAuthoritativeActivity = false;
         bool resumed = !wasFocused && focused;
-        if (focused && mouseMoved) RecordInputActivity(InputSourceKind.Mouse, 0);
+        if (focused && mouseMoved) RecordInputActivity(InputSourceKind.Mouse, 0, now);
         if (externalActivity.Sequence > externalActivitySequence)
         {
             externalActivitySequence = externalActivity.Sequence;
@@ -455,12 +465,16 @@ public sealed class InputRouter : IDisposable
         Array.Clear(held);
         if (wasFocused && !focused)
         {
-            FocusPauseRequested = true;
+            FocusPauseRequested |= observedFocus;
+            if (pads is IGamepadChanges buffered) buffered.DiscardChanges();
             Array.Fill(waitForPadNeutral, true);
             Clear();
+            Array.Clear(blocked);
+            Array.Clear(repeat);
             StopVibration();
         }
 
+        observedFocus |= focused;
         wasFocused = focused;
         if (focused)
         {
@@ -476,107 +490,139 @@ public sealed class InputRouter : IDisposable
                 rumbleEnd[slot] = 0;
             }
 
-            if (!samples[slot].Connected && now < nextProbe[slot])
+            if (pads is IGamepadChanges changes)
             {
-                continue;
+                if (!focused) continue;
+                bool more;
+                do
+                {
+                    var change = changes.ReadChange(slot, out more);
+                    ApplyPad(slot, change.Sample, change.Time, focused, resumed);
+                } while (more);
             }
-
-            var before = samples[slot];
-            var s = pads.Read(slot);
-            samples[slot] = s;
-            nextProbe[slot] = now + ReconnectPollMilliseconds;
-            if (!s.Connected)
-                waitForPadNeutral[slot] = true;
-            else if (waitForPadNeutral[slot] && focused && !HasMeaningfulPadInput(s))
-                waitForPadNeutral[slot] = false;
-            bool rearming = waitForPadNeutral[slot];
-            bool firstConnection = s.Connected && !connectedBefore[slot];
-            if (s.Connected) connectedBefore[slot] = true;
-            bool canReportActivity = focused && !resumed && s.Connected && !rearming && (before.Connected || firstConnection);
-            bool axisActivity = false;
-            if (canReportActivity) axisActivity = HasIntentionalAxisMovement(ref axisActivityBaselines[slot], s);
-            else axisActivityBaselines[slot] = s;
-            if (canReportActivity && (HasGamepadActivity(before, s) || axisActivity))
-                RecordInputActivity(InputSourceKind.Gamepad, slot);
-            if (before.Connected && !s.Connected && IsAssignedPad(slot))
+            else if (samples[slot].Connected || now >= nextProbe[slot])
             {
-                FocusPauseRequested = true;
-                Clear();
-                StopVibration();
+                nextProbe[slot] = now + ReconnectPollMilliseconds;
+                ApplyPad(slot, pads.Read(slot), now, focused, resumed);
             }
-
-            if (!focused || !s.Connected || rearming)
-            {
-                continue;
-            }
-
-            PollPadSample(PadTokenStart + slot * PadTokenStride, QuickChordTokenStart + slot * DpadDirectionCount, s);
         }
 
         if (focused && !resumed && mobileChannel is not null)
             while (mobileChannel.TryDequeueTouchState(out var touch)) ApplyMobileTouchState(touch);
 
-        // A down/up pair can leave the same held state. Always process its tap once.
-        if (!held.AsSpan().SequenceEqual(previous) || pressed.Contains(true) || mousePressed.Contains(true))
-            UpdateEdges(pressed, mousePressed, focused, resumed, now);
+        if (buttons is not null)
+        {
+            while (buttons.TryTake(out var e))
+            {
+                if (!focused) continue;
+                // Expand the wrapping OS clock around this poll. Equal stamps keep delivery order.
+                long captured = now + unchecked((int)(e.Time - (uint)now));
+                if (!e.Down)
+                {
+                    blocked[e.Token] = false;
+                    repeat[e.Token] = 0;
+                }
+                else if (!blocked[e.Token])
+                {
+                    QueuePress(e.Token, captured);
+                    if (!resumed) ReportTokenSource(e.Token, captured);
+                }
+            }
+        }
+        else if (!held.AsSpan(0, KeyboardMouseTokenEnd).SequenceEqual(previous.AsSpan(0, KeyboardMouseTokenEnd))
+            || pressed.Contains(true) || mousePressed.Contains(true))
+        {
+            for (int i = 0; i < KeyboardMouseTokenEnd; i++)
+            {
+                bool tap = focused && (i < KeyCount ? pressed[i]
+                    : mousePressed.Length == MouseButtonCount && mousePressed[i - MouseTokenStart]);
+                if (UpdateEdge(i, tap, now) && !resumed) ReportTokenSource(i, now);
+            }
+        }
 
         if (hasActivityCandidate)
             SetInputSource(activityCandidate.Kind, activityCandidate.Identity);
     }
 
-    /// <summary>Apply physical key transitions after device polling, including releases of blocked buttons.</summary>
-    private void UpdateEdges(ReadOnlySpan<bool> pressed, ReadOnlySpan<bool> mousePressed, bool focused, bool resumed, long now)
+    /// <summary>Rearm at neutral and interpret each transition with the player's current thresholds.</summary>
+    private void ApplyPad(int slot, PadSample s, long time, bool focused, bool resumed)
     {
-        for (int i = 0; i < held.Length; i++)
+        var before = samples[slot];
+        samples[slot] = s;
+        if (!s.Connected) waitForPadNeutral[slot] = true;
+        else if (waitForPadNeutral[slot] && focused && !HasMeaningfulPadInput(s))
+            waitForPadNeutral[slot] = false;
+
+        bool firstConnection = s.Connected && !connectedBefore[slot];
+        if (s.Connected) connectedBefore[slot] = true;
+        bool active = focused && s.Connected && !waitForPadNeutral[slot];
+        if (active && !resumed && (before.Connected || firstConnection))
         {
-            if (blocked[i])
-            {
-                if (!held[i])
-                {
-                    blocked[i] = false;
-                }
+            bool moved = HasIntentionalAxisMovement(ref axisActivityBaselines[slot], s);
+            if (HasGamepadActivity(before, s) || moved) RecordInputActivity(InputSourceKind.Gamepad, slot, time);
+        }
+        else axisActivityBaselines[slot] = s;
+        if (before.Connected && !s.Connected && IsAssignedPad(slot))
+        {
+            FocusPauseRequested = true;
+            Clear();
+            StopVibration();
+        }
 
-                pending[i] = false;
-                continue;
-            }
+        int start = PadTokenStart + slot * PadTokenStride;
+        int chord = QuickChordTokenStart + slot * DpadDirectionCount;
+        if (active) PollPadSample(start, chord, s);
+        else
+        {
+            Array.Clear(held, start, PadControlCount);
+            Array.Clear(held, chord, DpadDirectionCount);
+        }
+        SaveEdges(start, PadControlCount, time);
+        SaveEdges(chord, DpadDirectionCount, time);
+    }
 
-            bool tap = focused && (i < KeyCount && pressed[i] || i >= MouseTokenStart && i < KeyboardMouseTokenEnd && mousePressed.Length == MouseButtonCount && mousePressed[i - MouseTokenStart]);
-            bool edge = held[i] && !previous[i] || tap;
-            if (edge)
-            {
-                pending[i] = true;
-                repeat[i] = now + InitialRepeatMilliseconds;
-            }
-
-            if (edge && !resumed)
-            {
-                ReportTokenSource(i);
-            }
-
-            if (!held[i])
-            {
-                repeat[i] = 0;
-            }
+    private void SaveEdges(int start, int count, long time)
+    {
+        if (held.AsSpan(start, count).SequenceEqual(previous.AsSpan(start, count))) return;
+        for (int i = start; i < start + count; i++)
+        {
+            UpdateEdge(i, false, time);
+            previous[i] = held[i];
         }
     }
 
-    private void ReportTokenSource(int token)
+    private bool UpdateEdge(int i, bool tap, long time)
     {
-        if ((uint)token < KeyCount)
-            RecordInputActivity(InputSourceKind.Keyboard, 0);
-        else if (token < KeyboardMouseTokenEnd)
-            RecordInputActivity(InputSourceKind.Mouse, 0);
+        if (!held[i]) repeat[i] = 0;
+        if (blocked[i])
+        {
+            if (!held[i]) blocked[i] = false;
+            pending[i].Clear();
+            return false;
+        }
+        if (!tap && (!held[i] || previous[i])) return false;
+        QueuePress(i, time);
+        return true;
     }
 
-    private void RecordInputActivity(InputSourceKind kind, int identity)
+    private void QueuePress(int i, long time)
+    {
+        pending[i].Add(time);
+        repeat[i] = held[i] ? time + InitialRepeatMilliseconds : 0;
+    }
+
+    private void ReportTokenSource(int token, long time)
+        => RecordInputActivity(token < KeyCount ? InputSourceKind.Keyboard : InputSourceKind.Mouse, 0, time);
+
+    private void RecordInputActivity(InputSourceKind kind, int identity, long time)
     {
         if (hasAuthoritativeActivity) return;
-        // shortcut: same-poll native sources lack per-device timestamps, use timestamped events if exact chronology is needed.
-        int priority = kind switch { InputSourceKind.Touch => 3, InputSourceKind.Gamepad => 2, InputSourceKind.Mouse => 1, _ => 0 };
-        int currentPriority = activityCandidate.Kind switch { InputSourceKind.Touch => 3, InputSourceKind.Gamepad => 2, InputSourceKind.Mouse => 1, _ => 0 };
-        if (!hasActivityCandidate || priority > currentPriority || priority == currentPriority && identity < activityCandidate.Identity)
+        // Preserve the existing tie break for sources observed in the same millisecond.
+        if (!hasActivityCandidate || time > activityTime || time == activityTime &&
+            ((int)kind > (int)activityCandidate.Kind || kind == activityCandidate.Kind && identity < activityCandidate.Identity))
         {
             activityCandidate = new(0, kind, identity);
+            activityTime = time;
             hasActivityCandidate = true;
         }
     }
@@ -764,11 +810,7 @@ public sealed class InputRouter : IDisposable
             return false;
         }
 
-        if (pending[token])
-        {
-            pending[token] = false;
-            return true;
-        }
+        if (Consume(ref pending[token])) return true;
 
         if (allowRepeat && held[token] && repeat[token] != 0 && Now >= repeat[token])
         {
@@ -934,7 +976,7 @@ public sealed class InputRouter : IDisposable
                 int t = Token(player, binding);
                 if (t >= 0)
                 {
-                    pending[t] = false;
+                    pending[t].Clear();
                     blocked[t] = held[t];
                 }
             }
@@ -956,7 +998,7 @@ public sealed class InputRouter : IDisposable
             for (int d = 0; d < DpadDirectionCount; d++)
             {
                 int t = QuickChordTokenStart + slot * DpadDirectionCount + d;
-                pending[t] = false;
+                pending[t].Clear();
                 blocked[t] = held[t];
             }
         }

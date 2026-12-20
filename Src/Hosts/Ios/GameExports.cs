@@ -17,6 +17,16 @@ public static unsafe class GameExports
     private static readonly MobileSession session = new();
     private static string apiError = "";
 
+#if ATRIA_FRAME_STATS
+    /// <summary>Sample live managed allocations without requesting a collection.</summary>
+    [UnmanagedCallersOnly(EntryPoint = "atria_managed_bytes")]
+    public static long ManagedBytes() => GC.GetTotalMemory(false);
+
+    /// <summary>Count collections across measurement windows without retaining heap snapshots.</summary>
+    [UnmanagedCallersOnly(EntryPoint = "atria_collection_count")]
+    public static int CollectionCount() => GC.CollectionCount(0);
+#endif
+
     /// <summary>Starts a managed game session, or returns zero when one is already running.</summary>
     [UnmanagedCallersOnly(EntryPoint = "atria_start")]
     public static int Start(byte* bundle, byte* storage)

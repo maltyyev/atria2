@@ -29,7 +29,10 @@ struct GameScreen: UIViewControllerRepresentable {
 /// Coordinates UIKit lifecycle, touch controls and the shared game session.
 @MainActor final class GameController: UIViewController, UIGestureRecognizerDelegate {
     private var renderer: MetalFrameRenderer!
-    private let controllerInput = ControllerInput()
+    private let controllerInput = ControllerInput { pad in
+        atria_pad(pad.slot, pad.connected, pad.buttons, pad.leftTrigger, pad.rightTrigger,
+            pad.lx, pad.ly, pad.rx, pad.ry)
+    }
     private let session = GameHostSession.shared
     private let sessionOwner = UUID()
     private var startTask: Task<Void, Never>?
@@ -92,7 +95,7 @@ struct GameScreen: UIViewControllerRepresentable {
                 let result = await self.session.start(owner: self.sessionOwner, resources: resources, storage: storage)
                 guard !Task.isCancelled else { return }
                 AppLog.write("C# session start returned \(result); storage: \(storage).")
-                self.updateFocus()
+                self.updateFocus(resync: true)
                 if result < 0 { self.showCoreError(fallback: "C# session could not start.") }
             }
         } catch { showError(String(describing: error)) }
@@ -108,8 +111,9 @@ struct GameScreen: UIViewControllerRepresentable {
             self?.layoutProfilesButton()
         }
         renderer.onFrame = { [weak self] in
-            self?.refreshMobileUI()
-            self?.sendInput()
+            guard let self else { return }
+            self.refreshMobileUI()
+            if self.active && self.errorLabel.isHidden { self.showCoreError() }
         }
         view.addSubview(renderer.view)
         renderer.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapGame(_:))))
@@ -229,16 +233,6 @@ struct GameScreen: UIViewControllerRepresentable {
         layoutTouchControls()
         layoutProfilesButton()
         updateFocus()
-    }
-
-    private func sendInput() {
-        guard active else { return }
-        for slot in 0..<4 {
-            guard let pad = controllerInput.sample(slot) else { continue }
-            atria_pad(pad.slot, pad.connected, pad.buttons, pad.leftTrigger, pad.rightTrigger,
-                pad.lx, pad.ly, pad.rx, pad.ry)
-        }
-        if errorLabel.isHidden { showCoreError() }
     }
 
     private func refreshMobileUI() {
@@ -571,10 +565,11 @@ struct GameScreen: UIViewControllerRepresentable {
     }
 
     /// Only application activity controls game input, simulation and Metal callbacks.
-    private func updateFocus() {
+    private func updateFocus(resync: Bool = false) {
         if !active { resetTouchControls(publishNeutral: true) }
         let size = renderer?.view.drawableSize ?? CGSize(width: 1280, height: 720)
         atria_surface(Int32(max(1, size.width)), Int32(max(1, size.height)), active ? 1 : 0)
+        controllerInput.setActive(active, resync: resync)
         if active {
             renderer?.invalidateDisplay()
             session.resume(owner: sessionOwner)
@@ -618,6 +613,7 @@ struct GameScreen: UIViewControllerRepresentable {
     func stopSession() {
         resetTouchControls(publishNeutral: true)
         active = false
+        controllerInput.setActive(false)
         startTask?.cancel()
         startTask = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }

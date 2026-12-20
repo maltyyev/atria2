@@ -267,6 +267,11 @@ public sealed partial class GameSession : IScriptEffects
             int batch = 0;
             while (gate.IsDue && batch++ < 8)
             {
+#if ATRIA_FRAME_STATS
+                long stepStarted = Environment.TickCount64;
+                long commandsBefore = controls.CommandsTaken;
+                int collectionsBefore = GC.CollectionCount(0);
+#endif
                 host.Pump();
                 if (!host.Focused)
                 {
@@ -304,7 +309,20 @@ public sealed partial class GameSession : IScriptEffects
                     RunScript(Encoding.ASCII.GetBytes(authored.Id), "run"u8);
                 }
 
+#if ATRIA_FRAME_STATS
+                bool pendingSave = autosavePending.Length != 0;
+#endif
                 FlushAutosave();
+#if ATRIA_FRAME_STATS
+                if (presenter is ISceneStepObserver observer && mobileUiSnapshot is { } snapshot)
+                {
+                    bool acted = controls.CommandsTaken > commandsBefore;
+                    observer.ObserveStep(new(snapshot.Scene, stepStarted, Environment.TickCount64,
+                        acted ? controls.LastCommandTime : null, acted ? controls.LastCommandTakenAt : null,
+                        state.Mode == GameMode.World && exploration?.Moving == true,
+                        pendingSave && autosavePending.Length == 0, GC.CollectionCount(0) - collectionsBefore));
+                }
+#endif
             }
 
             if (gate.IsDue)

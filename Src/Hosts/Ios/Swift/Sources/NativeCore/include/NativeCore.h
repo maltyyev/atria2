@@ -1,4 +1,7 @@
 #include <stdint.h>
+int64_t atria_resident_bytes(void);
+int64_t atria_managed_bytes(void);
+int32_t atria_collection_count(void);
 int32_t atria_start(const char *bundle, const char *storage);
 void atria_suspend(void);
 void atria_resume(void);

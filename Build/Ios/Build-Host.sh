@@ -60,5 +60,7 @@ cp -- "$repo_root/Src/Hosts/Ios/Swift/Package.swift" \
   "$repo_root/Src/Hosts/Ios/Swift/Game-Info.plist" "$stage/Host/"
 
 cd -- "$stage/Host"
+# Match Compile-Object.ps1 throughout the iPhone optimization campaign.
+export ATRIA_FRAME_STATS=1
 xtool dev build -c release
 printf 'Built app: %s/Host/xtool/AtriaProbe.app\n' "$stage"

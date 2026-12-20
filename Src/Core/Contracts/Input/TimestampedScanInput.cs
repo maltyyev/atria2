@@ -10,9 +10,28 @@ public enum ScanInputEventKind
 
 // Time is a wrapping uint32 monotonic millisecond clock. Scan codes are transport identities, not virtual keys.
 public readonly record struct TimestampedScanInput(uint Time, byte Scan, ScanInputEventKind Kind);
+
+/// <summary>Physical keyboard and pointer transitions captured during one window pump, in delivery order.</summary>
+public interface IButtonEvents
+{
+    ButtonEvents Buttons { get; }
+}
+
+/// <summary>Preserves short presses independently of the legacy scan stream used by modal scripts.</summary>
+public sealed class ButtonEvents
+{
+    private readonly Queue<(uint Time, int Token, bool Down)> changes = new();
+
+    public void Key(uint time, byte scan, bool down) => changes.Enqueue((time, scan, down));
+    public void Mouse(uint time, int button, bool down) => changes.Enqueue((time, 256 + button, down));
+    public void Clear() => changes.Clear();
+    public bool TryTake(out (uint Time, int Token, bool Down) change) => changes.TryDequeue(out change);
+}
+
 // Kept separate from HWND dispatch so identical native event sequences can be replayed in tests.
 public sealed class ScanInputCapture
 {
+    public ButtonEvents Buttons { get; } = new();
     private readonly Queue<TimestampedScanInput> events = new();
     private uint lastTime;
     private bool hasTime;
@@ -25,6 +44,7 @@ public sealed class ScanInputCapture
         if (!Keys[scan] && !previousMessageState)
         {
             Pressed[scan] = true;
+            Buttons.Key(time, scan, true);
             Record(time, scan, ScanInputEventKind.Down);
         }
 
@@ -35,6 +55,7 @@ public sealed class ScanInputCapture
     {
         if (Keys[scan])
         {
+            Buttons.Key(time, scan, false);
             Record(time, scan, ScanInputEventKind.Up);
         }
 
@@ -45,6 +66,7 @@ public sealed class ScanInputCapture
     {
         Array.Clear(Keys);
         Array.Clear(Pressed);
+        Buttons.Clear();
         Record(time, 0, ScanInputEventKind.Reset);
     }
 

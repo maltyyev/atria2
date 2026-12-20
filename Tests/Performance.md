@@ -1133,6 +1133,18 @@ December 20, 2026. AtriaProbe 0.19.3-ios.3, iOS 27.2.1. Two sessions included 1,
 
 **Memory and power.** Peak RSS rose from about 314 to 384 MiB late in the second session. Check current resident and managed memory on repeated visits. Battery readings were 90% to 90% and 75% to 65%. The last drop from 70% to 65% was first observed after a 9 min 36 s interruption. These readings cannot establish foreground consumption per hour.
 
+## Build 38 input and frame timing
+
+AtriaProbe 0.19.3-ios.4. [Stage 4](OptimizationPlan.md#4-перевести-ввод-на-команды-и-события) retains the existing scene bindings. iPhone controller changes now arrive from GameController callbacks. The host resends the current state on activation. Touch remains an independent source. Keyboard and mouse transitions keep their message times. Each binding keeps unconsumed presses in arrival order. The scene retains its existing priority when several different actions are ready.
+
+The Windows and Xbox gameplay hosts sample connected controllers independently of drawing, waiting 8 ms between reads. Empty slots are probed at 1,500 ms intervals. The worker only captures snapshots. Simulation and AI stay on the game thread. A press entirely between two hardware reads can still be missed. Measure actual spacing on the target hardware before drawing conclusions about the minimum detectable tap.
+
+**PC checks.** Core, contract checks, managed iOS transport tests and Windows controls and dialogue tests passed. A scripted controller pressed and released X before a single input poll. The scene saw one attack and a released button. The managed mobile session loaded the staged assets, entered the 1920×1080 village and closed cleanly with silent test devices. The Xbox host compiled. The iOS ARM64 package passed verification with 130 resources. Hardware checks remain open.
+
+**Reading the next device log.** Match `SceneFrame` in the managed log to the Swift frame sequence by `from` and `to` within the same run. For main-loop scenes, `inputMs` records arrival at the adapter and `actionMs` records consumption. A value of −1 means no one-shot command was recorded. `startMs` and `endMs` bracket the latest step. `publishMs` and `copyMs` mark publication and acquisition. Acquisition is earlier than physical display. Cached repeats carry the last command forward. Reports cover long acquisition gaps and sample ordinary commands at most four times per second. Moving, autosave and collection markers are correlations. Check transitions and suspend boundaries before attributing a stall.
+
+Compare `rssBytes`, `heapBytes`, `collections` and `peakRSS` in matching FrameStats windows after warm-up. Repeat a route from the map through an interior and combat back to the starting scene. Check the first screen after a cold launch, rapid taps, held movement, switching devices, focus loss and controller reconnection. Keep scenario and benchmark results separate.
+
 ## PC scene clocks and scheduling
 
 The [stage 3 clock](../Src/Core/Runtime/Timing/ModalFrameGate.cs) keeps foreground time running in pause menus. It subtracts suspended intervals once, including when a pause spans the whole suspension. Device timestamps retain their own origin. The [scene scheduler](../Src/Core/Runtime/Timing/SceneScheduler.cs) runs on the simulation thread. A scene owns its slots. Invalidate a slot before reusing it and rebuild pending deadlines from retained state on load. Each entry contains values only. Relative 32-bit deadlines must fall within half the counter range of the current time.

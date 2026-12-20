@@ -4,6 +4,9 @@ namespace Atria.Platforms.Ios;
 
 /// <summary>Owns copied BGRA frames and bounds the producer until the host copies the latest frame.</summary>
 public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDisposable
+#if ATRIA_FRAME_STATS
+    , ISceneStepObserver
+#endif
 {
     public const int MaximumPixels = 2560 * 1440;
     private readonly object sync = new();
@@ -35,6 +38,50 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
 #if ATRIA_FRAME_STATS
     private int polls, zero, expired;
     private long budgetMs, waitTicks;
+    private SceneStepTiming? step, publishedStep;
+    private long publishedAt, acquiredAt, lastReport, lastStep;
+    private int repeats;
+    private Acquisition? report;
+
+    private readonly record struct Acquisition(SceneStepTiming Step, int From, int To, long Gap, long Idle,
+        long Published, long Acquired, int Repeats);
+
+    /// <summary>Keep the last accepted command across several logical steps sharing a single frame.</summary>
+    public void ObserveStep(SceneStepTiming timing)
+    {
+        lock (sync)
+        {
+            if (step is { } before && before.Scene == timing.Scene)
+                timing = timing with
+                {
+                    Captured = timing.Captured ?? before.Captured,
+                    Taken = timing.Taken ?? before.Taken,
+                    Saved = before.Saved || timing.Saved,
+                    Collections = before.Collections + timing.Collections
+                };
+            step = timing;
+        }
+    }
+
+    /// <summary>Record at most one pending report. The producer writes it outside the Metal copy lock.</summary>
+    private void Acquired(int previous)
+    {
+        long now = Environment.TickCount64;
+        long gap = now - acquiredAt;
+        if (publishedStep is { } s)
+        {
+            if (previous > 0 && acquiredAt != 0 && (gap >= 50 || s.Taken.HasValue && now - lastReport >= 250))
+            {
+                report = new(s, previous, sequence, gap, lastStep == 0 ? 0 : s.Start - lastStep,
+                    publishedAt, now, repeats);
+                lastReport = now;
+            }
+            lastStep = s.End;
+        }
+        acquiredAt = now;
+        publishedStep = null;
+        repeats = 0;
+    }
 #endif
 
     public void Resize(int width, int height) { }
@@ -55,6 +102,9 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     /// <summary>Keep the input and simulation pacing even when the display already owns this image.</summary>
     public void PresentCached(ReadOnlySpan<uint> pixels, object? token)
     {
+#if ATRIA_FRAME_STATS
+        Acquisition? observed;
+#endif
         lock (sync)
         {
             if (pixels.Length != width * height) throw new ArgumentException("Frame dimensions do not match pixels.");
@@ -65,10 +115,27 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
                 sequence = sequence == int.MaxValue ? 1 : sequence + 1;
                 lastToken = token;
                 hasFrame = true;
+#if ATRIA_FRAME_STATS
+                publishedAt = Environment.TickCount64;
+                publishedStep = step;
+                step = null;
+#endif
             }
+#if ATRIA_FRAME_STATS
+            else repeats++;
+            observed = report;
+            report = null;
+#endif
             // A poll before this publication only saw the previous frame. Arm under the copy lock.
             consumed.Reset();
         }
+#if ATRIA_FRAME_STATS
+        if (observed is { } trace)
+        {
+            var s = trace.Step;
+            Console.WriteLine($"SceneFrame scene={s.Scene} from={trace.From} to={trace.To} gapMs={trace.Gap} cached={trace.Repeats} sinceStepMs={trace.Idle} startMs={s.Start} endMs={s.End} inputMs={s.Captured ?? -1} actionMs={s.Taken ?? -1} publishMs={trace.Published} copyMs={trace.Acquired} moving={s.Moving} autosave={s.Saved} collections={s.Collections}.");
+        }
+#endif
         // Sample after copying, outside the lock. Never wait beyond one 60 Hz display interval.
         int budget = Math.Min(17, WaitBudgetMilliseconds?.Invoke() ?? 17);
 #if ATRIA_FRAME_STATS
@@ -102,7 +169,13 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
             h = height;
             if (!hasFrame) return 0;
             if (destination.Length < frame.Length) return -1;
-            if (previousSequence != sequence) frame.CopyTo(destination);
+            if (previousSequence != sequence)
+            {
+                frame.CopyTo(destination);
+#if ATRIA_FRAME_STATS
+                Acquired(previousSequence);
+#endif
+            }
             consumed.Set();
             return sequence;
         }

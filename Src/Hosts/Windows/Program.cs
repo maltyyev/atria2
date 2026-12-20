@@ -214,7 +214,8 @@ internal static class Program
         using var audio = new AudioDevice();
         using var transport = new FileMusicTransport(audio, musicRoot, muted ? 0 : 1);
         string sessionOutput = outputDirectory ?? Path.Combine(AppContext.BaseDirectory, "userdata");
-        var services = new GameHostServices(Path.Combine(AppContext.BaseDirectory, "assets"), new XInputDevice(),
+        using var gamepads = new Atria.Infrastructure.Input.SampledGamepads(new XInputDevice(), window);
+        var services = new GameHostServices(Path.Combine(AppContext.BaseDirectory, "assets"), gamepads,
             (path, skip, volume, duration) => MoviePlayer.Play(path, window, presenter, audio, skip, volume, duration),
             new DirectWriteRasterizer(), new FileGamePersistenceServices(sessionOutput, root));
         return Atria.Core.Runtime.GameSession.RunHosted(root, sessionOutput,

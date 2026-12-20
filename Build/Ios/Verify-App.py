@@ -13,6 +13,10 @@ assert 'iPhoneOS' in info['CFBundleSupportedPlatforms']
 data = (app / info['CFBundleExecutable']).read_bytes()
 magic, cpu, subtype, kind, count, commands_size, flags, reserved = struct.unpack_from('<8I', data)
 assert (magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, 2), 'Expected ARM64 executable.'
+# Both halves of each diagnostic control must survive linking during iPhone optimization.
+for action in ('diagnostic.benchmark', 'diagnostic.combatMode'):
+    assert action.encode('utf-8') in data, f'Missing Swift button for {action}'
+    assert action.encode('utf-16le') in data, f'Missing NativeAOT handler for {action}'
 offset = 32
 platform = None
 symbols = None

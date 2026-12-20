@@ -13,21 +13,18 @@ using Atria.Core.Runtime.Timing;
 namespace Atria.Platforms.Ios;
 
 /// <summary>Transports host input to the game thread without sharing physical and touch slots.</summary>
-public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySource, IMobileUiChannel, IInputWait
+public sealed class MobileWindow : IGameWindow, IGamepadChanges, IButtonEvents, IInputActivitySource, IMobileUiChannel, IInputWait
 {
     /// <summary>Number of independent physical controller slots.</summary>
     public const int PadCount = 4;
     private readonly ScanInputCapture scans = new();
-    private readonly ConcurrentQueue<(byte Scan, bool Down)> keys = new();
+    private readonly ConcurrentQueue<(uint Time, byte Scan, bool Down)> keys = new();
     private readonly ConcurrentQueue<string> text = new();
-    private readonly ConcurrentQueue<(int X, int Y, bool Down)> pointer = new();
+    private readonly ConcurrentQueue<(uint Time, int X, int Y, bool Down)> pointer = new();
     private readonly object sync = new();
-    private readonly List<PadSample>[] padChanges = Enumerable.Range(0, PadCount).Select(_ => new List<PadSample>()).ToArray();
+    private readonly PadChangeBuffer[] padChanges = Enumerable.Range(0, PadCount).Select(_ => new PadChangeBuffer()).ToArray();
     private readonly List<MobileTouchState> touchChanges = new();
     private readonly Queue<MobileUiCommand> uiCommands = new();
-    private readonly PadSample[] pads = new PadSample[PadCount];
-    private readonly PadSample[] lastSubmitted = new PadSample[PadCount];
-    private readonly bool[] resyncPad = new bool[PadCount];
     private MobileTouchState touchState, lastTouchState;
     private MobileUiSnapshot? uiSnapshot;
     private byte[] uiSnapshotJson = [];
@@ -46,6 +43,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
     public (int Width, int Height) ClientSize { get { lock (sync) return size; } }
     public bool[] ScanKeys => scans.Keys;
     public bool[] ScanPressed => scans.Pressed;
+    public ButtonEvents Buttons => scans.Buttons;
     public int MouseX { get; private set; } = -1;
     public int MouseY { get; private set; } = -1;
     public bool LeftButton { get; private set; }
@@ -110,7 +108,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         lock (sync)
         {
             if (!focused || uiSnapshot is null || state.ContextId != uiSnapshot.ContextId || state == lastTouchState) return;
-            QueueTouchSample(touchChanges, touchState, state);
+            QueueTouchSample(touchChanges, touchState, state with { CapturedAt = Environment.TickCount64 });
             lastTouchState = state;
             SignalInput();
         }
@@ -140,14 +138,13 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
             {
                 focused = false;
                 Interlocked.Exchange(ref focusReset, 1);
-                foreach (var changes in padChanges) changes.Clear();
+                foreach (var changes in padChanges) changes.Reset();
                 touchChanges.Clear();
                 uiCommands.Clear();
-                Array.Clear(pads);
-                Array.Fill(resyncPad, true);
                 touchState = lastTouchState = new(uiSnapshot?.ContextId ?? 0, 0, 0, MobileTouchButtons.None);
                 if (uiSnapshot is { } current) touchChanges.Add(new(current.ContextId, 0, 0, MobileTouchButtons.None));
                 keys.Clear();
+                text.Clear();
                 pointer.Clear();
                 SignalInput();
             }
@@ -160,27 +157,25 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         if (slot is < 0 or >= PadCount) return;
         lock (sync)
         {
-            if (!focused) return;
-            if (sample == lastSubmitted[slot] && !resyncPad[slot]) return;
-            QueueSample(padChanges[slot], pads[slot], sample);
-            resyncPad[slot] = false;
-            lastSubmitted[slot] = sample;
-            SignalInput();
+            if (requestedFocus && padChanges[slot].Submit(sample, Environment.TickCount64)) SignalInput();
         }
     }
 
-    public PadSample Read(int slot)
+    public PadSample Read(int slot) => ReadChange(slot, out _).Sample;
+
+    /// <summary>Deliver each queued transition, including a release between two game steps.</summary>
+    public PadChange ReadChange(int slot, out bool more)
     {
-        if (slot is < 0 or >= PadCount) return default;
+        if (slot is < 0 or >= PadCount) { more = false; return default; }
+        lock (sync) return padChanges[slot].Read(out more);
+    }
+
+    /// <summary>SetSurface already drops stale changes before accepting resumed controller input.</summary>
+    public void DiscardChanges()
+    {
         lock (sync)
-        {
-            if (padChanges[slot].Count != 0)
-            {
-                pads[slot] = padChanges[slot][0];
-                padChanges[slot].RemoveAt(0);
-            }
-            return pads[slot];
-        }
+            if (!requestedFocus)
+                foreach (var changes in padChanges) changes.Reset();
     }
 
     /// <summary>Records a touch contact even when no touch-control state changes.</summary>
@@ -199,7 +194,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         lock (sync)
         {
             if (!focused) return;
-            keys.Enqueue((scan, down));
+            keys.Enqueue((InputClockMilliseconds, scan, down));
             SignalInput();
         }
     }
@@ -217,7 +212,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         lock (sync)
         {
             if (!focused) return;
-            pointer.Enqueue((x, y, down));
+            pointer.Enqueue((InputClockMilliseconds, x, y, down));
             SignalInput();
         }
     }
@@ -242,6 +237,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
 
     public void Pump()
     {
+        Buttons.Clear();
         Array.Clear(scans.Pressed);
         Array.Clear(MousePressed);
         bool lostFocus = Interlocked.Exchange(ref focusReset, 0) != 0;
@@ -253,17 +249,18 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
             MouseX = MouseY = -1;
             wasFocused = focused;
         }
-        if (pointer.TryDequeue(out var position))
+        while (pointer.TryDequeue(out var position))
         {
             MouseX = position.X;
             MouseY = position.Y;
-            MousePressed[0] = position.Down && !LeftButton;
+            if (position.Down != LeftButton) Buttons.Mouse(position.Time, 0, position.Down);
+            MousePressed[0] |= position.Down && !LeftButton;
             LeftButton = position.Down;
         }
         while (keys.TryDequeue(out var key))
         {
-            if (key.Down) scans.Down(InputClockMilliseconds, key.Scan, false);
-            else scans.Up(InputClockMilliseconds, key.Scan);
+            if (key.Down) scans.Down(key.Time, key.Scan, false);
+            else scans.Up(key.Time, key.Scan);
         }
     }
 
@@ -290,27 +287,6 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         SignalInput();
     }
 
-    private static void QueueSample(List<PadSample> changes, PadSample consumed, PadSample sample)
-    {
-        if (changes.Count != 0)
-        {
-            var last = changes[^1];
-            var before = changes.Count > 1 ? changes[^2] : consumed;
-            // Retain digital edges and trigger extrema so any configured trigger threshold still crosses.
-            if (before.Connected == last.Connected && last.Connected == sample.Connected &&
-                before.Buttons == last.Buttons && last.Buttons == sample.Buttons &&
-                Monotonic(before.LeftTrigger, last.LeftTrigger, sample.LeftTrigger) &&
-                Monotonic(before.RightTrigger, last.RightTrigger, sample.RightTrigger))
-            {
-                changes[^1] = sample;
-                return;
-            }
-        }
-        // shortcut: retain at most 128 digital transitions; revisit if host polling can stall for seconds.
-        if (changes.Count == 128) changes.RemoveAt(0);
-        changes.Add(sample);
-    }
-
     private static void QueueTouchSample(List<MobileTouchState> changes, MobileTouchState consumed, MobileTouchState sample)
     {
         if (changes.Count != 0)
@@ -329,9 +305,6 @@ public sealed class MobileWindow : IGameWindow, IGamepadDevice, IInputActivitySo
         if (changes.Count == 128) changes.RemoveAt(0);
         changes.Add(sample);
     }
-
-    private static bool Monotonic(byte before, byte last, byte next)
-        => before <= last && last <= next || before >= last && last >= next;
 
     private static bool Monotonic(short before, short last, short next)
         => before <= last && last <= next || before >= last && last >= next;

@@ -133,7 +133,8 @@ internal sealed class XboxGameHost
             }
 
             text = new DirectWriteMaskRasterizer();
-            var services = new GameHostServices(assetsRoot, gamepads, movies.Play, text,
+            using var sampledPads = new Atria.Infrastructure.Input.SampledGamepads(gamepads, window);
+            var services = new GameHostServices(assetsRoot, sampledPads, movies.Play, text,
                 new FileGamePersistenceServices(outputDirectory, Path.Combine(assetsRoot, "Game"), packageRoot, outputDirectory));
             log($"Session {SessionId} entering GameSession.RunHosted; pid={Environment.ProcessId}; thread={WorkerThreadId}; focused={window.Focused}.");
             sessionResult = GameSession.RunHosted(Path.Combine(assetsRoot, "Game"), outputDirectory,

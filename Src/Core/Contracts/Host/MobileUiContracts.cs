@@ -159,6 +159,8 @@ public readonly record struct MobileTouchState(
     short LeftY,
     MobileTouchButtons Buttons)
 {
+    /// <summary>Monotonic time of arrival at the mobile adapter, before waiting for the next game step.</summary>
+    public long? CapturedAt { get; init; }
     public bool IsNeutral => Buttons == MobileTouchButtons.None && LeftX == 0 && LeftY == 0;
 }
 

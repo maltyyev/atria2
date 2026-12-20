@@ -1,4 +1,5 @@
 using Atria.Core.Contracts.Host;
+using Atria.Core.Contracts.Input;
 using Atria.Core.Persistence.Controls;
 using Atria.Core.Resources;
 using Atria.Core.Runtime.Input;
@@ -10,6 +11,7 @@ public static class MobileInputChecks
 {
     public static string RunContextHandoff()
     {
+        CheckCapturedEdges();
         var bindings = ControlBindings.Parse(new byte[64]);
         var window = new MobileWindow();
         using var router = new InputRouter(ControlProfile.Defaults(bindings), bindings, window);
@@ -51,6 +53,91 @@ public static class MobileInputChecks
 
         return "mobile context handoff: fresh press delivered, held press does not repeat";
     }
+
+    /// <summary>Drive all events before polling, as happens during a long frame or a paused renderer.</summary>
+    public static void CheckCapturedEdges()
+    {
+        var bindings = ControlBindings.Parse(new byte[64]);
+        var window = new MobileWindow();
+        using var router = new InputRouter(ControlProfile.Defaults(bindings), bindings, window);
+        window.SetSurface(1280, 720, false);
+        window.Pump();
+        router.Poll(window);
+        window.SetSurface(1280, 720, true);
+        window.Pump();
+        router.Poll(window);
+        Check(!router.FocusPauseRequested, "First activation opened the pause menu.");
+
+        for (int i = 0; i < 2; i++)
+        {
+            window.SubmitKey(28, true);
+            window.SubmitKey(28, true);
+            window.SubmitKey(28, false);
+        }
+        window.Pump();
+        router.Poll(window);
+        Check(router.MenuInput.Menu(MenuAction.Confirm) && router.MenuInput.Menu(MenuAction.Confirm)
+            && !router.MenuInput.Menu(MenuAction.Confirm), "Keyboard taps merged or repeated.");
+
+        var released = new PadSample(true, 0, 0, 0, 0, 0, 0, 0);
+        window.SubmitPad(0, released);
+        for (int i = 0; i < 2; i++)
+        {
+            window.SubmitPad(0, released with { Buttons = (ushort)GamepadButtons.X });
+            window.SubmitPad(0, released);
+        }
+        long captured = Environment.TickCount64;
+        window.Pump();
+        router.Poll(window);
+        Check(router.CombatInput.Press(0, CombatAction.Attack) && router.LastCommandTime <= captured
+            && router.CombatInput.Press(0, CombatAction.Attack) && !router.CombatInput.Press(0, CombatAction.Attack)
+            && !router.CombatInput.Held(0, CombatAction.Attack), "Two controller taps must arrive once each, released.");
+        window.SubmitKey(28, true);
+        window.Pump();
+        router.Poll(window);
+        router.Clear();
+        window.SubmitKey(28, false);
+        window.SubmitKey(28, true);
+        window.Pump();
+        router.Poll(window);
+        Check(router.MenuInput.Menu(MenuAction.Confirm) && !router.MenuInput.Menu(MenuAction.Confirm),
+            "A new press after a context reset was blocked.");
+        window.SetSurface(1280, 720, false);
+        window.Pump();
+        router.Poll(window);
+        Check(router.FocusPauseRequested, "Real focus loss did not request a pause.");
+    }
+
+#if ATRIA_FRAME_STATS
+    /// <summary>A cached frame must not acknowledge a command. The next newly copied frame owns it.</summary>
+    public static void CheckFrameCorrelation()
+    {
+        using var frames = new MobilePresenter { WaitBudgetMilliseconds = () => 0 };
+        frames.SetFrameSize(1, 1);
+        uint[] pixels = [0];
+        var token = new object();
+        var previous = Console.Out;
+        using var log = new StringWriter();
+        try
+        {
+            Console.SetOut(log);
+            frames.PresentCached(pixels, token);
+            int first = frames.CopyFrame(pixels, out _, out _);
+            frames.ObserveStep(new("world", 12, 16, 9, 14, false, false, 0));
+            frames.PresentCached(pixels, token);
+            frames.CopyFrame(pixels, out _, out _, first);
+            frames.ObserveStep(new("world", 20, 24, null, null, true, true, 1));
+            frames.Present(pixels);
+            frames.CopyFrame(pixels, out _, out _, first);
+            frames.Present(pixels);
+            string trace = log.ToString();
+            Check(trace.Contains("from=1 to=2") && trace.Contains("cached=1")
+                && trace.Contains("inputMs=9 actionMs=14") && trace.Contains("autosave=True collections=1"),
+                "Timing lost a cached update or attributed it to an old frame.");
+        }
+        finally { Console.SetOut(previous); }
+    }
+#endif
 
     private static MobileUiSnapshot Snapshot(ulong context, ulong revision) => new(
         context,

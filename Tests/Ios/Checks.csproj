@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(ATRIA_FRAME_STATS)' == '1'">$(DefineConstants);ATRIA_FRAME_STATS</DefineConstants>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../Src/Hosts/Ios/Atria.Ios.csproj" AdditionalProperties="PublishAot=false" /></ItemGroup>
 </Project>

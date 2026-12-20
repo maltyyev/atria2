@@ -1,6 +1,7 @@
 #if ATRIA_FRAME_STATS
 import CoreFoundation
 import Darwin
+import NativeCore
 import Foundation
 import QuartzCore
 import UIKit
@@ -160,6 +161,7 @@ import AVFoundation
                 + " p50ms=\(percentile(50)) p95ms=\(percentile(95)) p99ms=\(percentile(99))"
                 + " maxMs=\(intervals.last ?? 0) over50=\(intervals.filter { $0 > 50 }.count)"
                 + " cpuMs=\(Int(cpu * 1000)) peakRSS=\(peak) thermal=\(thermal)"
+                + " rssBytes=\(atria_resident_bytes()) heapBytes=\(atria_managed_bytes()) collections=\(atria_collection_count())"
             let power = powerSnapshot("window").map { "\n" + $0 } ?? ""
             DispatchQueue.global(qos: .utility).async { [paths] in
                 AppLog.write(report + "\n" + paths.summary + power)

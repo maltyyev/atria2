@@ -32,6 +32,10 @@ if (args.Length == 1 && args[0] == "--mobile-handoff")
     return;
 }
 
+MobileInputChecks.CheckCapturedEdges();
+#if ATRIA_FRAME_STATS
+MobileInputChecks.CheckFrameCorrelation();
+#endif
 var window = new MobileWindow();
 var down = new PadSample(true, (ushort)(GamepadButtons.A | GamepadButtons.LeftThumb | GamepadButtons.RightThumb), 12, 34, 123, -456, 789, -1024);
 var up = down with { Buttons = 0 };
