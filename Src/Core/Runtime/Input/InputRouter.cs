@@ -115,6 +115,7 @@ public sealed class InputRouter : IDisposable
     private readonly Presses[] mobilePendingSelection = new Presses[Enum.GetValues<CombatSelectionInput>().Length];
     private readonly Presses[] mobilePendingExperience = new Presses[Enum.GetValues<ExperienceInput>().Length];
     private int mobileQuickSector = -1;
+    private (int Depth, int Type, bool Dialogue) navigationScope = (-1, -1, false);
     private InputActivity activityCandidate;
     private readonly int[] contextVersions = new int[2];
     public int ContextVersion(int player) => contextVersions[player];
@@ -184,6 +185,35 @@ public sealed class InputRouter : IDisposable
         this.legacy = legacy;
         this.pads = pads;
         Array.Fill(waitForPadNeutral, true);
+    }
+
+    /// <summary>Keep navigation presses local to the menu or dialogue that received them.
+    /// A world step reads the stick as a held axis, leaving its press available to a later menu.</summary>
+    internal void SetNavigationScope(int depth, int type, bool dialogue)
+    {
+        if (navigationScope == (depth, type, dialogue)) return;
+        navigationScope = (depth, type, dialogue);
+        for (int player = 0; player < Profile.Players.Length; player++)
+        {
+            var profile = Profile.Players[player];
+            for (GameAction action = GameAction.MenuLeft; action <= GameAction.Back; action++)
+            {
+                foreach (var binding in profile.Bindings[(int)action])
+                    Retire(Token(player, binding));
+                Retire(MenuFallback(action));
+            }
+            if (profile.PadSlot >= 0)
+                for (int axis = LeftStickLeft; axis <= LeftStickDown; axis++)
+                    Retire(PadTokenStart + profile.PadSlot * PadTokenStride + axis);
+        }
+
+        void Retire(int token)
+        {
+            if (token < 0) return;
+            pending[token].Clear();
+            blocked[token] = held[token];
+            repeat[token] = 0;
+        }
     }
 
     /// <summary>Sets the Core-selected mobile scene context and its semantic touch layout.</summary>
@@ -851,17 +881,7 @@ public sealed class InputRouter : IDisposable
             }
         }
 
-        int safe = action switch
-        {
-            GameAction.MenuLeft => 203,
-            GameAction.MenuRight => 205,
-            GameAction.MenuUp => 200,
-            GameAction.MenuDown => 208,
-            GameAction.Confirm => 28,
-            GameAction.Back => 1,
-            _ => -1
-        };
-        if (Take(safe, repeat))
+        if (Take(MenuFallback(action), repeat))
         {
             return true;
         }
@@ -889,6 +909,18 @@ public sealed class InputRouter : IDisposable
 
         return false;
     }
+
+    /// <summary>Keep the always-available menu keys in sync with navigation cleanup.</summary>
+    private static int MenuFallback(GameAction action) => action switch
+    {
+        GameAction.MenuLeft => 203,
+        GameAction.MenuRight => 205,
+        GameAction.MenuUp => 200,
+        GameAction.MenuDown => 208,
+        GameAction.Confirm => 28,
+        GameAction.Back => 1,
+        _ => -1
+    };
 
     internal bool QueryLegacyMenuScan(byte scan) => LegacyMenuScan(scan, true);
     internal bool HeldLegacyMenuScan(byte scan) => LegacyMenuScan(scan, false);

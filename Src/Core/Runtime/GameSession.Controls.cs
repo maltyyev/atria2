@@ -90,6 +90,8 @@ public sealed partial class GameSession
         clock.SetSuspended(!host.Focused);
         var mobileChannel = window as IMobileUiChannel;
         if (mobileChannel is not null) PublishMobileUiSnapshot(mobileChannel);
+        // Retire the previous owner's edges before polling any fresh samples for the new view.
+        controls?.SetNavigationScope(actions.Depth, actions.ContextType, dialogueActive);
         controls?.Poll(window);
         if (mobileChannel is not null)
         {

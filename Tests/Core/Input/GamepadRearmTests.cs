@@ -57,6 +57,7 @@ public static class GamepadRearmTests
         FocusResume(legacy);
         ProfileThresholdChanges(legacy);
         KeyboardAndTouchRemainAvailable(legacy);
+        NavigationHandoff(legacy);
         return "Gamepad rearm: attach, reconnect, focus, thresholds and independent inputs passed.";
     }
 
@@ -79,6 +80,50 @@ public static class GamepadRearmTests
         pads.Samples[0] = default;
         input.Poll(window);
         Check(input.FocusPauseRequested, "Disconnecting the player's pad did not pause combat.");
+    }
+
+    /// <summary>A world step or an unused dialogue axis must never move a freshly opened menu.</summary>
+    private static void NavigationHandoff(ControlBindings legacy)
+    {
+        var pads = new Pads();
+        using var input = new InputRouter(ControlProfile.Defaults(legacy), legacy, pads);
+        int tick = 0;
+        void Send(PadSample sample)
+        {
+            pads.Samples[0] = sample;
+            Poll(input, tick++);
+        }
+
+        Send(Neutral);
+        var right = Neutral with { LX = 30000 };
+        var confirm = Neutral with { Buttons = (ushort)GamepadButtons.A };
+        Send(right);
+        Check(input.WorldInput.Held(0, WorldAction.Right), "World missed the stick.");
+        Send(Neutral);
+        Send(confirm);
+        Check(input.WorldInput.Press(0, WorldAction.Confirm), "World menu did not open.");
+        input.SetNavigationScope(0, 1, false);
+        Send(Neutral);
+        Check(!input.MenuInput.Menu(MenuAction.Right), "Released world direction moved the menu.");
+
+        input.SetNavigationScope(-1, -1, true);
+        Send(right);
+        input.SetNavigationScope(0, 5, false);
+        Poll(input, tick += 1000);
+        Check(!input.MenuInput.Menu(MenuAction.Right, true), "A held dialogue direction repeated in the inn.");
+        Send(Neutral);
+        Send(right);
+        Send(Neutral);
+        Check(input.MenuInput.Menu(MenuAction.Right) && !input.MenuInput.Menu(MenuAction.Right),
+            "Fresh menu direction must arrive exactly once.");
+        for (int i = 0; i < 2; i++)
+        {
+            Send(confirm);
+            Send(Neutral);
+            input.SetNavigationScope(0, 5, false);
+        }
+        Check(input.MenuInput.Menu(MenuAction.Confirm) && input.MenuInput.Menu(MenuAction.Confirm)
+            && !input.MenuInput.Menu(MenuAction.Confirm), "Repeated pumps merged two quick confirmations.");
     }
 
     private static void InitialAttachmentAndReconnect(ControlBindings legacy)
