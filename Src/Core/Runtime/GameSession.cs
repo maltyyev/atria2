@@ -204,6 +204,20 @@ public sealed partial class GameSession : IScriptEffects
         IFileMusicTransport music, FaceSpriteSource faces, double maximumSeconds, bool muted, string outputDirectory, GameHostServices services)
         => new(root, window, presenter, audio, music, faces, maximumSeconds, muted, null, outputDirectory, services);
 
+#if ATRIA_FRAME_STATS
+    /// <summary>Observe navigation changes at the handler boundary, before scripts can enter a different loop.</summary>
+    private (int Mode, int Depth, int Menu, int Selection, bool Moving) NavigationSample() =>
+        (state.Mode, actions.Depth, actions.ContextType,
+            actions.Depth >= 0 ? actions.Selection : state.Mode switch
+            {
+                GameMode.MainMenu => (int)menu.Selection,
+                GameMode.Town => town.Selection,
+                _ => -1
+            },
+            state.Mode == GameMode.World && exploration?.Moving == true ||
+            state.Mode == GameMode.Dungeon && dungeon?.Motion.Moving == true);
+#endif
+
     private int Execute()
     {
         try
@@ -269,7 +283,8 @@ public sealed partial class GameSession : IScriptEffects
             {
 #if ATRIA_FRAME_STATS
                 long stepStarted = Environment.TickCount64;
-                long commandsBefore = controls.CommandsTaken;
+                long readsBefore = controls.Reads;
+                var beforeInput = NavigationSample();
                 int collectionsBefore = GC.CollectionCount(0);
 #endif
                 host.Pump();
@@ -286,6 +301,18 @@ public sealed partial class GameSession : IScriptEffects
                 {
                     HandleModeInput();
                 }
+#if ATRIA_FRAME_STATS
+                SceneCommand? command = null;
+                if (controls.Reads > readsBefore)
+                {
+                    var after = NavigationSample();
+                    string? change = beforeInput.Mode != after.Mode ? "mode"
+                        : beforeInput.Depth != after.Depth || beforeInput.Menu != after.Menu ? "menu"
+                        : beforeInput.Selection != after.Selection ? "selection"
+                        : beforeInput.Moving != after.Moving ? "movement" : null;
+                    command = controls.LastRead.WithChange(change);
+                }
+#endif
                 if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
 
                 if (navigation.ScreenDepth == 0 && resumeScript is not null)
@@ -296,9 +323,24 @@ public sealed partial class GameSession : IScriptEffects
                 ComposeScene(state, host.FrameBuffer);
                 logicalFrames++;
                 hasFrame = true;
+#if ATRIA_FRAME_STATS
+                // The first present hands this image off before any nested dialogue ticks.
+                bool handedOff = false;
+                void ObserveScene(bool saved)
+                {
+                    if (presenter is ISceneStepObserver observer && mobileUiSnapshot is { } snapshot)
+                        observer.ObserveStep(new(snapshot.Scene, stepStarted, Environment.TickCount64,
+                            command, state.Mode == GameMode.World && exploration?.Moving == true,
+                            saved, GC.CollectionCount(0) - collectionsBefore));
+                }
+#endif
                 if (navigation.ScreenDepth == 0 && state.ScriptActive != 0)
                 {
                     //404170 dispatches queued scenario after the scene has been presented.
+#if ATRIA_FRAME_STATS
+                    ObserveScene(false);
+                    handedOff = true;
+#endif
                     host.Present();
                     presents++;
                     RunScript(scriptMember, pendingHandler);
@@ -306,6 +348,9 @@ public sealed partial class GameSession : IScriptEffects
 
                 if (PendingWorldNarrative() is { } authored)
                 {
+#if ATRIA_FRAME_STATS
+                    handedOff = true;
+#endif
                     RunScript(Encoding.ASCII.GetBytes(authored.Id), "run"u8);
                 }
 
@@ -314,14 +359,7 @@ public sealed partial class GameSession : IScriptEffects
 #endif
                 FlushAutosave();
 #if ATRIA_FRAME_STATS
-                if (presenter is ISceneStepObserver observer && mobileUiSnapshot is { } snapshot)
-                {
-                    bool acted = controls.CommandsTaken > commandsBefore;
-                    observer.ObserveStep(new(snapshot.Scene, stepStarted, Environment.TickCount64,
-                        acted ? controls.LastCommandTime : null, acted ? controls.LastCommandTakenAt : null,
-                        state.Mode == GameMode.World && exploration?.Moving == true,
-                        pendingSave && autosavePending.Length == 0, GC.CollectionCount(0) - collectionsBefore));
-                }
+                if (!handedOff) ObserveScene(pendingSave && autosavePending.Length == 0);
 #endif
             }
 

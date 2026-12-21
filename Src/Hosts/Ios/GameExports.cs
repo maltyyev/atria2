@@ -221,12 +221,14 @@ public static unsafe class GameExports
 
     /// <summary>Copies BGRA pixels only when the caller's sequence is stale. Zero requests a full frame.</summary>
     [UnmanagedCallersOnly(EntryPoint = "atria_frame")]
-    public static int Frame(uint* destination, int capacity, int* width, int* height, int previousSequence)
+    public static int Frame(uint* destination, int capacity, int* width, int* height, int previousSequence, int* trace)
     {
         try
         {
             if (destination == null || width == null || height == null || capacity < 0 || capacity > MobilePresenter.MaximumPixels) return -1;
-            return session.CopyFrame(new Span<uint>(destination, capacity), out *width, out *height, previousSequence);
+            int sequence = session.CopyFrame(new Span<uint>(destination, capacity), out *width, out *height, previousSequence, out int sample);
+            if (trace != null) *trace = sample;
+            return sequence;
         }
         catch (Exception ex) { Fail(ex); return -1; }
     }

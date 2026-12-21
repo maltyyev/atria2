@@ -2,8 +2,17 @@ using Atria.Core.Game.Progression;
 namespace Atria.Core.Contracts.Presentation;
 
 #if ATRIA_FRAME_STATS
-/// <summary>Device milliseconds for the main scene step. No input payload or save contents are retained.</summary>
-public readonly record struct SceneStepTiming(string Scene, long Start, long End, long? Captured, long? Taken,
+/// <summary>One observed input and the state difference sampled immediately after handling it. No typed text or key codes.</summary>
+public readonly record struct SceneCommand(long Id, Input.InputSourceKind Device, string Action, bool Held,
+    ulong CaptureContext, ulong ReadContext, long Captured, long Taken, long? Changed = null, string? Change = null)
+{
+    /// <summary>Sample only observable changes. A command may have no tracked immediate effect.</summary>
+    public SceneCommand WithChange(string? change) =>
+        change == null ? this : this with { Change = change, Changed = Environment.TickCount64 };
+}
+
+/// <summary>Device milliseconds for a scene step, including the nested dialogue loop.</summary>
+public readonly record struct SceneStepTiming(string Scene, long Start, long End, SceneCommand? Command,
     bool Moving, bool Saved, int Collections);
 
 /// <summary>Allows the diagnostic host to correlate scene work with acquisition of the next image.</summary>

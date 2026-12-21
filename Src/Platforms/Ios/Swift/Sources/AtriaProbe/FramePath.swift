@@ -120,7 +120,8 @@ struct MainLoopInterval {
 struct FramePath {
     var main = MainLoopInterval()
     var callbacks = 0, missedDrawables = 0
-    var outside = 0.0, longestGap = 0.0, input = 0.0, copy = 0.0, upload = 0.0
+    var outside = 0.0, longestGap = 0.0, stats = 0.0, ui = 0.0, errorCheck = 0.0
+    var copy = 0.0, upload = 0.0
     var drawable = 0.0, encode = 0.0, wait = 0.0, gpu = 0.0
 
     /// Include callbacks that found the previous sequence or could not present a drawable.
@@ -130,7 +131,9 @@ struct FramePath {
         missedDrawables += draw.missedDrawables
         outside += gap
         longestGap = max(longestGap, gap)
-        input += draw.input
+        stats += draw.stats
+        ui += draw.ui
+        errorCheck += draw.errorCheck
         copy += draw.copy
         upload += draw.upload
         drawable += draw.drawable
@@ -142,7 +145,8 @@ struct FramePath {
     var summary: String {
         func us(_ seconds: Double) -> Int { Int((seconds * 1_000_000).rounded()) }
         return "callbacks=\(callbacks) missing=\(missedDrawables) outsideUs=\(us(outside)) maxGapUs=\(us(longestGap))"
-            + " inputUs=\(us(input)) copyUs=\(us(copy)) uploadUs=\(us(upload)) drawableUs=\(us(drawable))"
+            + " statsUs=\(us(stats)) uiUs=\(us(ui)) errorCheckUs=\(us(errorCheck))"
+            + " copyUs=\(us(copy)) uploadUs=\(us(upload)) drawableUs=\(us(drawable))"
             + " encodeUs=\(us(encode)) waitUs=\(us(wait)) gpuUs=\(us(gpu))"
     }
 }

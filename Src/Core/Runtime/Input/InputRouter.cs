@@ -67,23 +67,40 @@ public sealed class InputRouter : IDisposable
     private long touchTime, activityTime;
 
     /// <summary>Keep each unconsumed press until the scene takes it or clears its bindings.</summary>
+    private readonly record struct Edge(long Time)
+    {
+#if ATRIA_FRAME_STATS
+        public long Id { get; init; }
+        public ulong Context { get; init; }
+#endif
+    }
+
+    private Edge Capture(long time)
+    {
+#if ATRIA_FRAME_STATS
+        return new(time) { Id = ++nextEdgeId, Context = mobileContextId };
+#else
+        return new(time);
+#endif
+    }
+
     private struct Presses
     {
-        private Queue<long>? times;
+        private Queue<Edge>? edges;
 
-        public void Add(long time)
+        public void Add(Edge edge)
         {
-            times ??= new();
-            if (times.Count < 255) times.Enqueue(time);
+            edges ??= new();
+            if (edges.Count < 255) edges.Enqueue(edge);
         }
 
-        public bool Take(out long time)
+        public bool Take(out Edge edge)
         {
-            time = 0;
-            return times is not null && times.TryDequeue(out time);
+            edge = default;
+            return edges is not null && edges.TryDequeue(out edge);
         }
 
-        public void Clear() => times?.Clear();
+        public void Clear() => edges?.Clear();
     }
 
     /// <summary>Time of the last one-shot command accepted by a scene, in device milliseconds.</summary>
@@ -91,12 +108,39 @@ public sealed class InputRouter : IDisposable
     public long LastCommandTakenAt { get; private set; }
     public long CommandsTaken { get; private set; }
 
-    private bool Consume(ref Presses presses)
+#if ATRIA_FRAME_STATS
+    private long nextEdgeId;
+    private readonly Edge[] unreadMovement = new Edge[InputTokenCapacity];
+    private static readonly string[] actionNames = Enum.GetNames<GameAction>();
+    internal SceneCommand LastRead { get; private set; }
+    internal long Reads { get; private set; }
+
+    /// <summary>Track a physical direction's first held read without consuming its press or generating repeats.</summary>
+    private void RecordRead(Edge edge, int token, GameAction action, bool heldRead, long taken)
     {
-        if (!presses.Take(out long time)) return false;
-        LastCommandTime = time;
+        InputSourceKind source = token switch
+        {
+            < 0 => InputSourceKind.Touch,
+            < MouseTokenStart => InputSourceKind.Keyboard,
+            < PadTokenStart => InputSourceKind.Mouse,
+            _ => InputSourceKind.Gamepad
+        };
+        if (token >= 0 && unreadMovement[token].Id == edge.Id) unreadMovement[token] = default;
+        LastRead = new(edge.Id, source, action == GameAction.Count ? "Other" : actionNames[(int)action],
+            heldRead, edge.Context, mobileContextId, edge.Time, taken);
+        Reads++;
+    }
+#endif
+
+    private bool Consume(ref Presses presses, int token = -1, GameAction action = GameAction.Count)
+    {
+        if (!presses.Take(out var edge)) return false;
+        LastCommandTime = edge.Time;
         LastCommandTakenAt = Environment.TickCount64;
         CommandsTaken++;
+#if ATRIA_FRAME_STATS
+        RecordRead(edge, token, action, false, LastCommandTakenAt);
+#endif
         return true;
     }
     private long externalActivitySequence;
@@ -266,7 +310,7 @@ public sealed class InputRouter : IDisposable
             if ((pressed & MobileTouchButtons.A) != 0) QueueMobileAction(GameAction.Jump);
             int sector = (state.Buttons & MobileTouchButtons.B) != 0 && (mobileBlockedButtons & MobileTouchButtons.B) == 0
                 ? TouchSector(state.LeftX, state.LeftY) : -1;
-            if (sector >= 0 && sector != mobileQuickSector) mobilePendingQuick[sector].Add(touchTime);
+            if (sector >= 0 && sector != mobileQuickSector) mobilePendingQuick[sector].Add(Capture(touchTime));
             mobileQuickSector = sector;
         }
         else if (mobileOverlay == MobileOverlayKind.CombatSelection)
@@ -310,9 +354,9 @@ public sealed class InputRouter : IDisposable
         QueueMobileAction(action);
     }
 
-    private void QueueMobileAction(GameAction action) => mobilePendingActions[(int)action].Add(touchTime);
+    private void QueueMobileAction(GameAction action) => mobilePendingActions[(int)action].Add(Capture(touchTime));
 
-    private bool TakeMobileAction(GameAction action) => Consume(ref mobilePendingActions[(int)action]);
+    private bool TakeMobileAction(GameAction action) => Consume(ref mobilePendingActions[(int)action], action: action);
 
     internal bool TakeMobileTownPrevious() => mobileOverlay == MobileOverlayKind.Navigation && mobileDirectionsAreMenu
         && (TakeMobileAction(GameAction.MenuLeft) || TakeMobileAction(GameAction.MenuUp));
@@ -327,12 +371,12 @@ public sealed class InputRouter : IDisposable
         return TakeMobileAction(GameAction.MenuDown) ? -1 : 0;
     }
 
-    private void QueueMobileSelection(CombatSelectionInput input) => mobilePendingSelection[(int)input].Add(touchTime);
+    private void QueueMobileSelection(CombatSelectionInput input) => mobilePendingSelection[(int)input].Add(Capture(touchTime));
 
     internal bool TakeMobileCombatSelectionInput(CombatSelectionInput input)
         => mobileOverlay == MobileOverlayKind.CombatSelection && Consume(ref mobilePendingSelection[(int)input]);
 
-    private void QueueMobileExperience(ExperienceInput input) => mobilePendingExperience[(int)input].Add(touchTime);
+    private void QueueMobileExperience(ExperienceInput input) => mobilePendingExperience[(int)input].Add(Capture(touchTime));
 
     internal bool TakeMobileExperienceInput(ExperienceInput input)
     {
@@ -637,7 +681,11 @@ public sealed class InputRouter : IDisposable
 
     private void QueuePress(int i, long time)
     {
-        pending[i].Add(time);
+        var edge = Capture(time);
+        pending[i].Add(edge);
+#if ATRIA_FRAME_STATS
+        unreadMovement[i] = edge;
+#endif
         repeat[i] = held[i] ? time + InitialRepeatMilliseconds : 0;
     }
 
@@ -738,15 +786,20 @@ public sealed class InputRouter : IDisposable
         };
     }
 
-    internal bool Held(int player, GameAction action)
-        => Held(player, Profile.Players[player].Bindings[(int)action]) || player == 0 && (TouchMovement(action) || TouchHeld(player, action));
-    internal bool Held(int player, InputBinding[] row)
+    internal bool Held(int player, GameAction action, bool worldMovement = false)
+        => Held(player, Profile.Players[player].Bindings[(int)action], worldMovement ? action : GameAction.Count)
+            || player == 0 && (TouchMovement(action) || TouchHeld(player, action));
+    internal bool Held(int player, InputBinding[] row, GameAction movement = GameAction.Count)
     {
         foreach (var b in row)
         {
             int t = Token(player, b);
             if (t >= 0 && held[t] && !blocked[t])
             {
+#if ATRIA_FRAME_STATS
+                if (movement != GameAction.Count && unreadMovement[t] is { Id: > 0 } edge)
+                    RecordRead(edge, t, movement, true, Environment.TickCount64);
+#endif
                 return true;
             }
         }
@@ -767,7 +820,7 @@ public sealed class InputRouter : IDisposable
     }
 
     internal bool Press(int player, GameAction action, bool allowRepeat = false)
-        => Press(player, Profile.Players[player].Bindings[(int)action], allowRepeat) ||
+        => Press(player, Profile.Players[player].Bindings[(int)action], allowRepeat, action) ||
            player == 0 && TakeMobileAction(action);
     internal bool PressQuick(int player, int slot, bool assigning = false)
     {
@@ -819,12 +872,12 @@ public sealed class InputRouter : IDisposable
     }
 
     public static string QuickBindingHint(InputBinding binding) => binding.Kind == InputKind.Pad && binding.Code is >= DpadUp and <= DpadLeft ? "RT+" + binding : binding.ToString();
-    internal bool Press(int player, InputBinding[] row, bool allowRepeat = false)
+    internal bool Press(int player, InputBinding[] row, bool allowRepeat = false, GameAction action = GameAction.Count)
     {
         foreach (var b in row)
         {
             int t = Token(player, b);
-            if (Take(t, allowRepeat))
+            if (Take(t, allowRepeat, action))
             {
                 return true;
             }
@@ -833,14 +886,14 @@ public sealed class InputRouter : IDisposable
         return false;
     }
 
-    internal bool Take(int token, bool allowRepeat = false)
+    internal bool Take(int token, bool allowRepeat = false, GameAction action = GameAction.Count)
     {
         if (token < 0 || blocked[token])
         {
             return false;
         }
 
-        if (Consume(ref pending[token])) return true;
+        if (Consume(ref pending[token], token, action)) return true;
 
         if (allowRepeat && held[token] && repeat[token] != 0 && Now >= repeat[token])
         {
@@ -868,7 +921,7 @@ public sealed class InputRouter : IDisposable
             _ => -1
         };
         int slot = Profile.Players[player].PadSlot;
-        return stick >= 0 && slot >= 0 && Take(PadTokenStart + slot * PadTokenStride + stick, repeat);
+        return stick >= 0 && slot >= 0 && Take(PadTokenStart + slot * PadTokenStride + stick, repeat, action);
     }
 
     internal bool Menu(GameAction action, bool repeat = false)
@@ -881,7 +934,7 @@ public sealed class InputRouter : IDisposable
             }
         }
 
-        if (Take(MenuFallback(action), repeat))
+        if (Take(MenuFallback(action), repeat, action))
         {
             return true;
         }
@@ -899,7 +952,7 @@ public sealed class InputRouter : IDisposable
             for (int p = 0; p < 2; p++)
             {
                 int slot = Profile.Players[p].PadSlot;
-                if (slot >= 0 && Take(PadTokenStart + slot * PadTokenStride + stick, repeat))
+                if (slot >= 0 && Take(PadTokenStart + slot * PadTokenStride + stick, repeat, action))
                 {
                     return true;
                 }
@@ -978,7 +1031,7 @@ public sealed class InputRouter : IDisposable
                 };
                 if (query) return Press(player, movement, true);
                 if (player == 0 && mobileOverlay == MobileOverlayKind.Navigation && TakeMobileAction(movement)) return true;
-                return Held(player, movement);
+                return Held(player, movement, worldMovement: true);
             }
         }
 

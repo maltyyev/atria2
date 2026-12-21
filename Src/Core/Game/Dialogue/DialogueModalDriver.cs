@@ -66,6 +66,9 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
     public Func<DialogueRequest, int, bool>? PreparePortrait { get; set; }
     private readonly IGameWindow window;
     private readonly IFramePresenter presenter;
+#if ATRIA_FRAME_STATS
+    internal ISceneStepObserver? StepObserver => presenter as ISceneStepObserver;
+#endif
     private readonly ControlBindings bindings;
     private readonly ScheduledScanInput scanInput;
     private readonly DialogueSceneDraw compose;
@@ -304,6 +307,12 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
                     break; // focus resume discarded only paused wall time.
                 }
 
+#if ATRIA_FRAME_STATS
+                long started = Environment.TickCount64;
+                int collections = GC.CollectionCount(0);
+                var native = host as NativeDialogueFrameHost;
+                long reads = native?.Controls?.Reads ?? 0;
+#endif
                 host.Gate.CommitScheduled();
                 session.PrepareLayout(font);
                 host.BeginLogicalFrame(host.Gate.LastFrameMilliseconds);
@@ -321,10 +330,22 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
                     session.PointerSelect(mouseX, mouseY);
                 }
 
+#if ATRIA_FRAME_STATS
+                int first = session.FirstLine, selected = session.SelectedLine;
+#endif
                 if (host.BeforeModalInput(state))
                 {
                     session.ApplyInput(readPressed, state, sound);
                 }
+#if ATRIA_FRAME_STATS
+                SceneCommand? command = null;
+                if (native?.Controls is { } router && router.Reads > reads)
+                {
+                    string? change = session.Completed ? "completed" : first != session.FirstLine ? "page"
+                        : selected != session.SelectedLine ? "choice" : null;
+                    command = router.LastRead.WithChange(change);
+                }
+#endif
 
                 host.ComposeScene(state);
                 if (!session.Completed)
@@ -342,6 +363,10 @@ public sealed class DialogueModalDriver : IDialogueModalDriver
                 }
 
                 finalOverlay?.Invoke(state, host.FrameBuffer);
+#if ATRIA_FRAME_STATS
+                native?.StepObserver?.ObserveStep(new("dialogue", started, Environment.TickCount64,
+                    command, false, false, GC.CollectionCount(0) - collections));
+#endif
                 hasFrame = true;
                 ticks++;
                 // A later tick would overwrite this pose before it ever reached the screen.

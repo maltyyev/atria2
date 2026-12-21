@@ -123,17 +123,41 @@ public static class MobileInputChecks
             Console.SetOut(log);
             frames.PresentCached(pixels, token);
             int first = frames.CopyFrame(pixels, out _, out _);
-            frames.ObserveStep(new("world", 12, 16, 9, 14, false, false, 0));
+            frames.ObserveStep(new("world", 12, 16,
+                new(42, InputSourceKind.Gamepad, "Down", true, 3, 3, 9, 14, 15, "movement"), false, false, 0));
             frames.PresentCached(pixels, token);
             frames.CopyFrame(pixels, out _, out _, first);
-            frames.ObserveStep(new("world", 20, 24, null, null, true, true, 1));
+            Check(!frames.TraceCopy, "Cached frame requested a Metal report.");
+            frames.ObserveStep(new("world", 20, 24, null, true, true, 1));
             frames.Present(pixels);
-            frames.CopyFrame(pixels, out _, out _, first);
+            int second = frames.CopyFrame(pixels, out _, out _, first);
+            Check(frames.TraceCopy, "Missing Metal report for a newly sampled frame.");
+            frames.CopyFrame(pixels, out _, out _, second);
+            Check(!frames.TraceCopy, "Repeated Metal report for one sample.");
             frames.Present(pixels);
             string trace = log.ToString();
             Check(trace.Contains("from=1 to=2") && trace.Contains("cached=1")
-                && trace.Contains("inputMs=9 actionMs=14") && trace.Contains("autosave=True collections=1"),
+                && trace.Contains("inputMs=9 actionMs=14 id=42 device=Gamepad action=Down read=held")
+                && trace.Contains("captureContext=3 readContext=3 change=movement changedMs=15")
+                && trace.Contains("autosave=True collections=1"),
                 "Timing lost a cached update or attributed it to an old frame.");
+
+            // A different scene cannot inherit a cached command. Report an old read even inside the sampling interval.
+            frames.ObserveStep(new("world", 25, 26,
+                new(43, InputSourceKind.Gamepad, "Right", false, 3, 3, 24, 25), false, false, 0));
+            frames.ObserveStep(new("dialogue", 27, 28, null, false, false, 0));
+            frames.Present(pixels);
+            int third = frames.CopyFrame(pixels, out _, out _, second);
+            frames.ObserveStep(new("dialogue", 160, 162,
+                new(44, InputSourceKind.Touch, "Confirm", false, 4, 4, 30, 160, 161, "completed"), false, false, 0));
+            frames.Present(pixels);
+            frames.CopyFrame(pixels, out _, out _, third);
+            Check(frames.TraceCopy, "Aged command lost to ordinary rate limiting.");
+            frames.Present(pixels);
+            trace = log.ToString();
+            Check(!trace.Contains("id=43 ") && trace.Contains("scene=dialogue")
+                && trace.Contains("id=44 device=Touch action=Confirm read=edge")
+                && trace.Contains("change=completed changedMs=161"), "Incorrect dialogue attribution.");
         }
         finally { Console.SetOut(previous); }
     }

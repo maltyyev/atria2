@@ -17,6 +17,16 @@ import QuartzCore
     private var needsPresentation = true
 #if ATRIA_FRAME_STATS
     let stats = FrameStatistics()
+    private var sampledCopy: Double?
+
+    /// Keep the sampled sequence through drawable misses. A replacement never counts as a submission.
+    private func finishSample(committedAt: Double?) {
+        guard let copied = sampledCopy else { return }
+        sampledCopy = nil
+        let elapsed = committedAt.map { Int((($0 - copied) * 1_000_000).rounded()) } ?? -1
+        let report = "FrameSubmit sequence=\(lastSequence) copyToCommitUs=\(elapsed)"
+        DispatchQueue.global(qos: .utility).async { AppLog.write(report) }
+    }
 #endif
     private var frameWidth: Int32 = 0
     private var frameHeight: Int32 = 0
@@ -25,6 +35,7 @@ import QuartzCore
     var onError: ((String) -> Void)?
     var onFirstFrame: ((Int32, Int32) -> Void)?
     var onFrame: (() -> Void)?
+    var onCheckError: (() -> Void)?
     var onContentViewportChanged: ((CGRect) -> Void)?
 
     /// Builds the Metal view and pipeline before the managed session starts.
@@ -65,7 +76,7 @@ import QuartzCore
     /// Repaint the retained texture after a drawable or focus change, even in a static menu.
     func invalidateDisplay() { needsPresentation = true }
 
-    /// Poll input on every callback. Only upload new pixels and only redraw when needed.
+    /// Refresh native controls on every callback. Only upload new pixels and redraw when needed.
     func draw(in view: MTKView) {
 #if ATRIA_FRAME_STATS
         let started = CACurrentMediaTime()
@@ -76,12 +87,20 @@ import QuartzCore
             defer { stamp = now }
             return now - stamp
         }
+        path.stats = split()
 #endif
         onFrame?()
 #if ATRIA_FRAME_STATS
-        path.input = split()
+        path.ui = split()
 #endif
-        let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence)
+        onCheckError?()
+#if ATRIA_FRAME_STATS
+        path.errorCheck = split()
+        var trace: Int32 = 0
+        let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence, &trace)
+#else
+        let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence, nil)
+#endif
 #if ATRIA_FRAME_STATS
         path.copy = split()
 #endif
@@ -100,6 +119,10 @@ import QuartzCore
             if lastSequence == 0 { onFirstFrame?(frameWidth, frameHeight) }
             texture.replace(region: MTLRegionMake2D(0, 0, Int(frameWidth), Int(frameHeight)), mipmapLevel: 0,
                 withBytes: pixels, bytesPerRow: Int(frameWidth) * 4)
+#if ATRIA_FRAME_STATS
+            finishSample(committedAt: nil)
+            if trace != 0 { sampledCopy = stamp }
+#endif
             lastSequence = sequence
             needsPresentation = true
             updateContentViewport()
@@ -136,11 +159,13 @@ import QuartzCore
             command.commit()
 #if ATRIA_FRAME_STATS
             path.encode = split()
+            let committedAt = stamp
 #endif
             // Reuse the shared texture only after Metal has finished sampling it.
             command.waitUntilCompleted()
 #if ATRIA_FRAME_STATS
             path.wait = split()
+            finishSample(committedAt: committedAt)
             if command.gpuStartTime > 0 {
                 path.gpu = max(0, command.gpuEndTime - command.gpuStartTime)
             }

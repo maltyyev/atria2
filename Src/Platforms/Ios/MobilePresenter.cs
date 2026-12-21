@@ -42,6 +42,8 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     private long publishedAt, acquiredAt, lastReport, lastStep;
     private int repeats;
     private Acquisition? report;
+    /// <summary>Only the copy thread sets this marker. A cached poll must never request a second submission trace.</summary>
+    public bool TraceCopy { get; private set; }
 
     private readonly record struct Acquisition(SceneStepTiming Step, int From, int To, long Gap, long Idle,
         long Published, long Acquired, int Repeats);
@@ -54,8 +56,8 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
             if (step is { } before && before.Scene == timing.Scene)
                 timing = timing with
                 {
-                    Captured = timing.Captured ?? before.Captured,
-                    Taken = timing.Taken ?? before.Taken,
+                    Start = timing.Command is null && before.Command is not null ? before.Start : timing.Start,
+                    Command = timing.Command ?? before.Command,
                     Saved = before.Saved || timing.Saved,
                     Collections = before.Collections + timing.Collections
                 };
@@ -70,8 +72,11 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
         long gap = now - acquiredAt;
         if (publishedStep is { } s)
         {
-            if (previous > 0 && acquiredAt != 0 && (gap >= 50 || s.Taken.HasValue && now - lastReport >= 250))
+            bool sample = s.Command is { } c && (now - lastReport >= 250 ||
+                c.Taken - c.Captured >= 100 || c.CaptureContext != c.ReadContext);
+            if (previous > 0 && acquiredAt != 0 && (gap >= 50 || sample))
             {
+                TraceCopy = true;
                 report = new(s, previous, sequence, gap, lastStep == 0 ? 0 : s.Start - lastStep,
                     publishedAt, now, repeats);
                 lastReport = now;
@@ -133,7 +138,11 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
         if (observed is { } trace)
         {
             var s = trace.Step;
-            Console.WriteLine($"SceneFrame scene={s.Scene} from={trace.From} to={trace.To} gapMs={trace.Gap} cached={trace.Repeats} sinceStepMs={trace.Idle} startMs={s.Start} endMs={s.End} inputMs={s.Captured ?? -1} actionMs={s.Taken ?? -1} publishMs={trace.Published} copyMs={trace.Acquired} moving={s.Moving} autosave={s.Saved} collections={s.Collections}.");
+            var input = s.Command;
+            string detail = input is { } c
+                ? $" id={c.Id} device={c.Device} action={c.Action} read={(c.Held ? "held" : "edge")} captureContext={c.CaptureContext} readContext={c.ReadContext} change={c.Change ?? "unknown"} changedMs={c.Changed ?? -1}"
+                : "";
+            Console.WriteLine($"SceneFrame scene={s.Scene} from={trace.From} to={trace.To} gapMs={trace.Gap} cached={trace.Repeats} sinceStepMs={trace.Idle} startMs={s.Start} endMs={s.End} inputMs={input?.Captured ?? -1} actionMs={input?.Taken ?? -1}{detail} publishMs={trace.Published} copyMs={trace.Acquired} moving={s.Moving} autosave={s.Saved} collections={s.Collections}.");
         }
 #endif
         // Sample after copying, outside the lock. Never wait beyond one 60 Hz display interval.
@@ -167,6 +176,9 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
         {
             w = width;
             h = height;
+#if ATRIA_FRAME_STATS
+            TraceCopy = false;
+#endif
             if (!hasFrame) return 0;
             if (destination.Length < frame.Length) return -1;
             if (previousSequence != sequence)

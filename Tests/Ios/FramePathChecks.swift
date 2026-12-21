@@ -32,7 +32,8 @@
         let stops = effects.take(at: 0.103)
         precondition(abs(stops.stopping - 0.007) < 1e-9 && abs(stops.busy - 0.008) < 1e-9)
         var paths = FramePaths()
-        paths.observe(FramePath(input: 0.001), gap: 0.015, previous: 12, sequence: 12, completedInterval: nil)
+        paths.observe(FramePath(stats: 0.0001, ui: 0.0006, errorCheck: 0.0003),
+            gap: 0.015, previous: 12, sequence: 12, completedInterval: nil)
         paths.observe(FramePath(missedDrawables: 1, copy: 0.002), gap: 0.014,
             previous: 12, sequence: 13, completedInterval: nil)
         var activity = MainLoopInterval()
@@ -54,7 +55,7 @@
         let report = paths.summary.split(separator: "\n")
         precondition(report.count == 4 && report[0].hasPrefix("FrameStages callbacks=4 missing=1 outsideUs=102000"))
         precondition(report[1].hasPrefix("FramePeak from=12 to=16 intervalUs=96000 callbacks=3 missing=1 outsideUs=89000"))
-        precondition(report[1].hasSuffix("maxGapUs=60000 inputUs=1000 copyUs=2000 uploadUs=0 drawableUs=0 encodeUs=0 waitUs=4000 gpuUs=2000"))
+        precondition(report[1].hasSuffix("maxGapUs=60000 statsUs=100 uiUs=600 errorCheckUs=300 copyUs=2000 uploadUs=0 drawableUs=0 encodeUs=0 waitUs=4000 gpuUs=2000"))
         let counters = "turns=3 wakes=2 sleepUs=45000 maxSleepUs=35000 mainCpuUs=6000 layouts=1 layoutUs=2000"
             + " fxCommands=2 fxPlays=1 fxLoads=1 fxBusyUs=10000 fxMaxDelayUs=2000"
             + " fxScheduled=1 fxLate=0 fxScheduleUs=10000"

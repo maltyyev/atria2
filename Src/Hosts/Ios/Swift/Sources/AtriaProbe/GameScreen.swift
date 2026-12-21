@@ -110,9 +110,9 @@ struct GameScreen: UIViewControllerRepresentable {
             self?.layoutTouchControls()
             self?.layoutProfilesButton()
         }
-        renderer.onFrame = { [weak self] in
+        renderer.onFrame = { [weak self] in self?.refreshMobileUI() }
+        renderer.onCheckError = { [weak self] in
             guard let self else { return }
-            self.refreshMobileUI()
             if self.active && self.errorLabel.isHidden { self.showCoreError() }
         }
         view.addSubview(renderer.view)

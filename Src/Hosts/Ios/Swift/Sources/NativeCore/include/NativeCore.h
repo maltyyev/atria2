@@ -19,5 +19,6 @@ void atria_key(uint8_t scan, int32_t down);
 void atria_pointer(int32_t x, int32_t y, int32_t down);
 void atria_text(const char *text);
 // A matching sequence keeps the caller's pixels intact. Pass zero for a fresh buffer.
-int32_t atria_frame(uint32_t *pixels, int32_t capacity, int32_t *width, int32_t *height, int32_t previousSequence);
+// trace is optional and identifies a sampled copy for correlation with Metal submission.
+int32_t atria_frame(uint32_t *pixels, int32_t capacity, int32_t *width, int32_t *height, int32_t previousSequence, int32_t *trace);
 int32_t atria_error(char *buffer, int32_t capacity);
