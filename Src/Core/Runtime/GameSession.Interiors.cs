@@ -8,6 +8,7 @@ using Atria.Core.Game.Town;
 using Atria.Core.Presentation.Interiors;
 using Atria.Core.Presentation.Sprites;
 using Atria.Core.Presentation.Town;
+using Atria.Core.Runtime.Input;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 
@@ -96,17 +97,17 @@ public sealed partial class GameSession
             var current = trade ?? throw new InvalidOperationException("Trade state is absent.");
             bool confirm = QueryLegacyTownScan(bindings.Confirm), cancel = !confirm && QueryLegacyTownScan(bindings.Cancel);
             bool left = false, right = false, up = false, down = false, heldUp = false, heldDown = false;
-            int quantityAdjustment = current.QuantityActive ? controls.TownInput.TakeMobileQuantityAdjustment() : 0;
+            int quantityAdjustment = current.QuantityActive ? controls.TownInput.TakeQuantityAdjustment() : 0;
             if (!confirm && !cancel)
             {
                 if (current.QuantityActive)
                 {
                     up = quantityAdjustment > 0;
                     down = quantityAdjustment < 0;
-                    heldUp = HeldLegacyTownScan(bindings.Up);
+                    heldUp = controls.HeldMenuDirection(GameAction.MenuUp);
                     if (!heldUp)
                     {
-                        heldDown = HeldLegacyTownScan(bindings.Down);
+                        heldDown = controls.HeldMenuDirection(GameAction.MenuDown);
                     }
                 }
                 else

@@ -1158,6 +1158,16 @@ Compare `rssBytes`, `heapBytes`, `collections` and `peakRSS` in matching FrameSt
 - `publishMs` and `copyMs` mark publication and acquisition. A pending command can span several logical updates before publication. Match `SceneFrame.to` with `FrameSubmit.sequence` in the Swift log. `copyToCommitUs` runs from the return of the native copy call to the return of Metal commit and includes drawable retries. −1 means another image replaced the pending sample. This interval excludes GPU completion and scanout. Do not subtract raw Swift timestamps from managed timestamps.
 - Build 38 grouped statistics collection, native UI refresh and core error polling in `inputUs`. The 52,245 µs peak at 28,507 → 28,508 included 36,121 µs in that group. Check `statsUs`, `uiUs` and `errorCheckUs` separately in build 39. Compare a moving scene with a static menu before classifying gaps.
 
+## Build 40 nested navigation
+
+The iPhone build 39 shop trace contained 20 distinct gamepad direction presses read in a later context. Sixteen crossed from 120 to 121 and four from 122 to 123. The oldest was 3,459 ms old when read. This measures the age of a queued press. The player reported that the quantity stayed fixed and the category jumped after cancelling.
+
+To reproduce on the managed mobile host, sell an item from a stack of five. Open the quantity selector with A, hold Up for four polls, release it, press and release Right, cancel with B and poll at neutral. In build 39 the quantity remained at one and the category advanced from zero to one on the neutral poll. Check both D-pad and stick with the touch overlay enabled. Also verify that a held touch changes the quantity once, that a held physical direction cannot cross windows and that releasing and pressing again works immediately.
+
+On the same managed session with build 40, four polls with Up held produced 2, 2, 3, 3 on both D-pad and left stick. After Right, release and B, all three neutral polls retained category zero and row zero. Up, hold, release, Up, release, Down on the touch overlay ended at two. These are PC observations with an isolated save directory. Confirm the feel on physical hardware separately.
+
+The [navigation tests](Core/Input/ShopNavigationScopeTests.cs) keep action depth and menu type fixed while switching the window that owns input. Changing either of those values would also clear the queue in build 39 and hide the regression. The [session](../Src/Core/Runtime/GameSession.Controls.cs) identifies the active window before polling devices. The [router](../Src/Core/Runtime/Input/InputRouter.Navigation.cs) retires unused presses and suppresses held controls until release. A fresh press in the same window has no age threshold.
+
 ## PC scene clocks and scheduling
 
 The [stage 3 clock](../Src/Core/Runtime/Timing/ModalFrameGate.cs) keeps foreground time running in pause menus. It subtracts suspended intervals once, including when a pause spans the whole suspension. Device timestamps retain their own origin. The [scene scheduler](../Src/Core/Runtime/Timing/SceneScheduler.cs) runs on the simulation thread. A scene owns its slots. Invalidate a slot before reusing it and rebuild pending deadlines from retained state on load. Each entry contains values only. Relative 32-bit deadlines must fall within half the counter range of the current time.

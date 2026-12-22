@@ -20,6 +20,7 @@ public static class CoreProbeChecks
         Console.WriteLine(Tests.Core.Presentation.ArtworkSceneAssetsTests.Run());
         InputEdges();
         Console.WriteLine(GamepadRearmTests.Run());
+        Console.WriteLine(ShopNavigationScopeTests.Run());
         MenuRowActions();
         MobileProfileNameAndStaleAction();
         SaveCodec();

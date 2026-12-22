@@ -11,6 +11,7 @@ using Atria.Core.Presentation.Dungeon;
 using Atria.Core.Presentation.Exploration;
 using Atria.Core.Resources;
 using Atria.Core.Resources.Localization;
+using Atria.Core.Runtime.Input;
 using Atria.Core.Resources.World;
 
 namespace Atria.Core.Runtime;
@@ -121,11 +122,27 @@ public sealed partial class GameSession
     {
         var current = dungeon ?? throw new InvalidOperationException("Dungeon controller absent.");
         var input = new DungeonBindings(bindings.Previous, bindings.Next, bindings.Up, bindings.Down, bindings.Confirm, bindings.Cancel, bindings[0, 7]);
-        foreach (var command in current.Input(input, QueryLegacyWorldScan, HeldLegacyWorldScan))
+        Func<byte, bool> query = current.Modal == 0 ? QueryLegacyWorldScan : QueryDungeonMenuScan;
+        Func<byte, bool> held = current.Modal == 0 ? HeldLegacyWorldScan : HeldDungeonMenuScan;
+        foreach (var command in current.Input(input, query, held))
         {
             HandleDungeonCommand(command);
         }
     }
+
+    private bool QueryDungeonMenuScan(byte scan) => scan switch
+    {
+        var value when value == bindings.Up => controls.MenuInput.Menu(MenuAction.Up),
+        var value when value == bindings.Down => controls.MenuInput.Menu(MenuAction.Down),
+        _ => controls.MenuInput.QueryLegacyMenuScan(scan)
+    };
+
+    private bool HeldDungeonMenuScan(byte scan) => scan switch
+    {
+        var value when value == bindings.Up => controls.HeldMenuDirection(GameAction.MenuUp),
+        var value when value == bindings.Down => controls.HeldMenuDirection(GameAction.MenuDown),
+        _ => controls.MenuInput.HeldLegacyMenuScan(scan)
+    };
 
     private void HandleDungeonCommand(DungeonCommand command)
     {

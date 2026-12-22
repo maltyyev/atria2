@@ -185,6 +185,49 @@ public static class DungeonTests
         runtime.Input(binding, _ => false, scan => scan == 200);
         runtime.Input(binding, _ => false, scan => scan == 200);
         Check(runtime.TorchCost == 2, "torch modal uses native UP held everysecond eligible call");
+        runtime.OpenTorch();
+        int touchUpReads = 0;
+        bool OneTouchUp(byte scan) => scan == binding.Up && touchUpReads++ == 0;
+        runtime.Input(binding, OneTouchUp, _ => false);
+        runtime.Input(binding, OneTouchUp, _ => false);
+        Check(runtime.TorchCost == 2, "one menu Up edge changes torch cost once, without repeating a held touch");
+        state.ResourceCounterFc9a = 1;
+        runtime.OpenTorch();
+        runtime.Input(binding, scan => scan == binding.Up, _ => false);
+        runtime.Input(binding, scan => scan == binding.Down, _ => false);
+        Check(runtime.TorchCost == 1, "torch adjustment stays inside the available-money minimum");
+        state.ResourceCounterFc9a = 20;
+        runtime.OpenTorch();
+        for (int i = 0; i < 20; i++) runtime.Input(binding, scan => scan == binding.Up, _ => false);
+        Check(runtime.TorchCost == 20, "torch adjustment stops at the native cost maximum");
+
+        runtime.OpenSwitch();
+        int leverDirectionReads = 0;
+        runtime.Input(binding, scan =>
+        {
+            if (scan != binding.Left) return false;
+            leverDirectionReads++;
+            return true;
+        }, _ => false);
+        Check(leverDirectionReads == 1 && runtime.Selection == 0, "switch modal applies its left menu direction");
+        runtime.RequestExit();
+        int ignoredInputReads = 0;
+        var exit = runtime.Input(binding, _ => { ignoredInputReads++; return false; }, _ => { ignoredInputReads++; return false; });
+        Check(exit.Any(command => command.Kind == DungeonCommandKind.Leave) && ignoredInputReads == 0,
+            "pending exit returns before reading the modal input");
+        var gateState = new GameState { WorldX = entrance.X, WorldY = entrance.Y, DungeonFog = 0 };
+        var gateController = new DungeonController(gateState, map, assets.Base.CharacterAnimation, new LegacyRandom(1));
+        gateController.OpenTorch();
+        int gatedInputReads = 0;
+        var rebuild = gateController.Input(binding,
+            _ => { gatedInputReads++; return false; }, _ => { gatedInputReads++; return false; });
+        Check(rebuild.Any(command => command.Kind == DungeonCommandKind.RebuildObjects) && gatedInputReads == 0,
+            "save gate returns before reading modal directions");
+        gateState.DungeonFogDirty = 0;
+        var pendingScript = gateController.Input(binding,
+            _ => { gatedInputReads++; return false; }, _ => { gatedInputReads++; return false; });
+        Check(pendingScript.Any(command => command.Kind == DungeonCommandKind.RunPendingScript) && gatedInputReads == 0,
+            "pending dungeon script returns before reading modal directions");
         var aliasedTorches = new DungeonTorch[20];
         aliasedTorches[17] = new(false, 2, 3, 4, 5);
         var border = new DungeonController(state, map, assets.Base.CharacterAnimation, new LegacyRandom(1), retainedTorches: aliasedTorches);

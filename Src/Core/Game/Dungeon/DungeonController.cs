@@ -273,25 +273,39 @@ public sealed partial class DungeonController
                 return result;
             }
 
-            if (held(binding.Up))
+            int direction = query(binding.Up) ? 1 : query(binding.Down) ? -1 : 0;
+            bool pressed = direction != 0;
+            if (!pressed)
             {
-                if (state.ResourceCounterFc9a > 0 && TorchCost < state.ResourceCounterFc9a && TorchCost < 20 && ++torchAdjustCalls > 1)
+                direction = held(binding.Up) ? 1 : held(binding.Down) ? -1 : 0;
+            }
+            if (direction != 0)
+            {
+                bool canAdjust = direction > 0 ? CanIncreaseTorchCost() : CanDecreaseTorchCost();
+                if (pressed)
                 {
-                    TorchCost++;
+                    torchAdjustCalls = 0;
+                }
+                else if (!canAdjust || ++torchAdjustCalls < 2)
+                {
+                    return result;
+                }
+                if (canAdjust)
+                {
+                    TorchCost += direction;
                     torchAdjustCalls = 0;
                     Sound(5);
                 }
-            }
-            else if (held(binding.Down) && state.ResourceCounterFc9a > 0 && TorchCost > 1 && ++torchAdjustCalls > 1)
-            {
-                TorchCost--;
-                torchAdjustCalls = 0;
-                Sound(5);
             }
         }
 
         return result;
     }
+
+    private bool CanIncreaseTorchCost() => state.ResourceCounterFc9a > 0
+        && TorchCost < state.ResourceCounterFc9a && TorchCost < 20;
+
+    private bool CanDecreaseTorchCost() => state.ResourceCounterFc9a > 0 && TorchCost > 1;
 
     public (DungeonMotionStep Motion, IReadOnlyList<DungeonCommand> Commands) Advance(Func<uint> clock)
     {

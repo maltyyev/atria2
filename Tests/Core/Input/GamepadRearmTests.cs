@@ -1,6 +1,5 @@
 using Atria.Core.Contracts.Host;
 using Atria.Core.Contracts.Input;
-using Atria.Core.Contracts.Window;
 using Atria.Core.Runtime.Input;
 using Atria.Core.Resources;
 
@@ -13,40 +12,6 @@ public static class GamepadRearmTests
         public PadSample[] Samples { get; } = new PadSample[4];
         public PadSample Read(int slot) => Samples[slot];
         public void Vibrate(int slot, ushort left, ushort right) { }
-    }
-
-    private sealed class Window : IGameWindow, IMobileUiChannel
-    {
-        private readonly Queue<MobileTouchState> touches = new();
-        private readonly bool[] keys = new bool[256];
-        private readonly bool[] pressed = new bool[256];
-        private readonly bool[] mousePressed = new bool[3];
-
-        public bool Closed => false;
-        public bool Focused => true;
-        public (int Width, int Height) ClientSize => (640, 480);
-        public bool[] ScanKeys => keys;
-        public bool[] ScanPressed => pressed;
-        public int MouseX => -1;
-        public int MouseY => -1;
-        public bool LeftButton => false;
-        public bool RightButton => false;
-        public bool MiddleButton => false;
-        public bool[] MousePressed => mousePressed;
-        public int MouseWheelDelta => 0;
-        public uint InputClockMilliseconds => 0;
-        public ulong UiRevision => 0;
-        public ulong UiContextId => 0;
-        public void Pump() { }
-        public bool TryDequeueScanInput(out TimestampedScanInput input) { input = default; return false; }
-        public string TakeTextInput() => string.Empty;
-        public void RequestClose() { }
-        public int CopyUiSnapshot(Span<byte> destination) => 0;
-        public void PublishUiSnapshot(MobileUiSnapshot snapshot) { }
-        public void SubmitUiCommand(MobileUiCommand command) { }
-        public bool TryDequeueUiCommand(out MobileUiCommand command) { command = default; return false; }
-        public void SubmitTouchState(MobileTouchState state) => touches.Enqueue(state);
-        public bool TryDequeueTouchState(out MobileTouchState state) => touches.TryDequeue(out state);
     }
 
     public static string Run()
@@ -66,7 +31,7 @@ public static class GamepadRearmTests
     {
         var pads = new Pads();
         pads.Samples[0] = pads.Samples[3] = Neutral;
-        var window = new Window();
+        var window = new InputTestWindow();
         using var input = new InputRouter(ControlProfile.Defaults(legacy), legacy, pads) { InBattle = true };
         input.Poll(window);
         input.Poll(window);
@@ -233,7 +198,7 @@ public static class GamepadRearmTests
         pads.Samples[0] = ButtonX;
         using var input = new InputRouter(ControlProfile.Defaults(legacy), legacy, pads);
         input.SetMobileContext(9, MobileOverlayKind.Navigation);
-        var window = new Window();
+        var window = new InputTestWindow();
         window.ScanKeys[30] = true;
         window.SubmitTouchState(new(9, 0, 0, MobileTouchButtons.Up));
         input.Poll(window);

@@ -445,12 +445,12 @@ using (var townQuantityRouter = new InputRouter(ControlProfile.Defaults(controlB
         townQuantityWindow.SubmitTouchState(new(13, 0, 0, direction.Button));
         townQuantityRouter.Poll(townQuantityWindow);
         townQuantityRouter.Poll(townQuantityWindow);
-        Check(townQuantityRouter.TownInput.TakeMobileQuantityAdjustment() == direction.Step
-            && townQuantityRouter.TownInput.TakeMobileQuantityAdjustment() == 0,
+        Check(townQuantityRouter.TownInput.TakeQuantityAdjustment() == direction.Step
+            && townQuantityRouter.TownInput.TakeQuantityAdjustment() == 0,
             $"Shop touch {direction.Button} did not produce exactly one quantity step.");
         townQuantityWindow.SubmitTouchState(new(13, 0, 0, MobileTouchButtons.None));
         townQuantityRouter.Poll(townQuantityWindow);
-        Check(townQuantityRouter.TownInput.TakeMobileQuantityAdjustment() == 0,
+        Check(townQuantityRouter.TownInput.TakeQuantityAdjustment() == 0,
             $"Shop touch {direction.Button} repeated after release.");
     }
 }

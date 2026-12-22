@@ -157,14 +157,8 @@ public sealed partial class GameSession
         MobileOverlayKind Overlay,
         bool DirectionsAreMenu,
         ulong ModalIdentity,
-        int ActionDepth,
-        int ActionType,
-        bool DialogueActive,
-        bool MoviePlaying,
+        NavigationScopeKey InputScope,
         int StatusPage,
-        bool StatusDetail,
-        bool TownLeaveConfirmation,
-        bool ShopQuantityActive,
         bool ShopBuying,
         string MenuIdentity,
         string? TextRequestId);
@@ -224,20 +218,21 @@ public sealed partial class GameSession
         return previous;
     }
 
-    private void PollMobileUi()
+    private bool PollMobileUi()
     {
-        if (window is not IMobileUiChannel channel) return;
+        if (window is not IMobileUiChannel channel) return false;
         PublishMobileUiSnapshot(channel);
-        PollMobileCommand(channel);
+        return PollMobileCommand(channel);
     }
 
     /// <summary>Consumes one command in the published context and refreshes the resulting screen.</summary>
-    private void PollMobileCommand(IMobileUiChannel channel)
+    private bool PollMobileCommand(IMobileUiChannel channel)
     {
-        if (!window.Focused || !channel.TryDequeueUiCommand(out var command)) return;
+        if (!window.Focused || !channel.TryDequeueUiCommand(out var command)) return false;
         if (command.ContextId == mobileUiContextId)
             DispatchMobileUiCommand(command);
         PublishMobileUiSnapshot(channel);
+        return true;
     }
 
     private void DispatchMobileUiCommand(MobileUiCommand command)
@@ -288,6 +283,7 @@ public sealed partial class GameSession
         MobileOverlayKind overlay = MobileOverlay(menuSnapshot, textRequest);
         bool menuDirections = overlay == MobileOverlayKind.Navigation && (
             mobileOverlayOverride == MobileOverlayKind.Navigation || blockingControls || actions.Depth >= 0 || dialogueActive ||
+            state.Mode == GameMode.Dungeon && dungeon is { Modal: not 0 } ||
             state.Mode is not (GameMode.World or GameMode.WorldEntry or GameMode.Dungeon));
         string scene = MobileScene(menuSnapshot, textRequest);
 #if ATRIA_FRAME_STATS
@@ -299,11 +295,8 @@ public sealed partial class GameSession
 #endif
         string menuIdentity = MobileMenuIdentity(menuSnapshot);
         var contextKey = new MobileContextKey(
-            state.Mode, scene, overlay, menuDirections, mobileModalIdentity, actions.Depth, actions.ContextType,
-            dialogueActive, mobileMoviePlaying, state.Mode == GameMode.Status ? statusRuntime.Menu.Page : -1,
-            state.Mode == GameMode.Status && statusRuntime.Menu.DetailActive,
-            state.Mode == GameMode.Town && town.LeaveConfirmation,
-            state.Mode == GameMode.Shop && trade?.QuantityActive == true,
+            state.Mode, scene, overlay, menuDirections, mobileModalIdentity, CurrentNavigationScope(menuSnapshot, textRequest),
+            state.Mode == GameMode.Status ? statusRuntime.Menu.Page : -1,
             state.Mode == GameMode.Shop && trade?.Buying == true,
             menuIdentity,
             textRequest?.Id);

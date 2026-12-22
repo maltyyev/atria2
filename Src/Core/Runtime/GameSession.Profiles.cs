@@ -111,7 +111,7 @@ public sealed partial class GameSession
                     "ui.profiles.listHelpDynamic",
                     ("confirm", controls.Hint(0, GameAction.Confirm)),
                     ("rename", controls.ProfileRenameHint)), failure);
-            });
+            }, navigationWindow: NavigationWindow.ProfileList);
         }
         finally
         {
@@ -132,7 +132,7 @@ public sealed partial class GameSession
             editor.Update(controls, window.TakeTextInput());
             background.CopyTo(host.FrameBuffer);
             editor.Draw(host.FrameBuffer, etc, smallFont, controls);
-        });
+        }, navigationWindow: NavigationWindow.ProfileName);
         controls.Clear();
         return editor.Result;
     }

@@ -382,7 +382,6 @@ public sealed partial class GameSession : IScriptEffects
 
     private bool QueryLegacyMenuScan(byte scan) => host.QueryScan(scan);
     private bool QueryLegacyTownScan(byte scan) => controls.TownInput.QueryLegacyTownScan(scan);
-    private bool HeldLegacyTownScan(byte scan) => controls.TownInput.HeldLegacyTownScan(scan);
     private bool QueryLegacyWorldScan(byte scan) => host.QueryWorldScan(scan);
     private bool HeldLegacyWorldScan(byte scan) => host.IsWorldScanHeld(scan);
 
@@ -774,8 +773,14 @@ public sealed partial class GameSession : IScriptEffects
             var result = hostServices.PlayMovie(Path.Combine(root, name), () =>
             {
                 if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
+                var navigationScope = CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest);
+                SetNavigationScope(navigationScope);
                 controls.Poll(window);
-                PollMobileUi();
+                if (PollMobileUi())
+                {
+                    navigationScope = CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest);
+                    SetNavigationScope(navigationScope);
+                }
                 return controls.MenuInput.Menu(MenuAction.Confirm) || controls.MenuInput.Menu(MenuAction.Back);
             }, muted ? 0 : 1, Math.Max(0, maximumSeconds - lifetime.Elapsed.TotalSeconds));
             Console.WriteLine($"Session movie {name}: {result}.");

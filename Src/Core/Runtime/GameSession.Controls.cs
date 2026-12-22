@@ -84,6 +84,63 @@ public sealed partial class GameSession
     /// <summary>Marks the cached input hint for refresh after the active input source changes.</summary>
     private void OnInputSourceChanged(InputActivity _) => inputHintsDirty = true;
 
+    private readonly record struct NavigationScopeKey(int Depth, int Type, bool Dialogue, NavigationWindow Window);
+
+    private NavigationScopeKey CurrentNavigationScope(MobileMenuSnapshot? mobileMenu = null,
+        MobileTextRequest? textRequest = null, NavigationWindow? windowOverride = null)
+    {
+        int depth = actions.RenderEnabled ? actions.Depth : -1;
+        int type = depth >= 0 ? actions.ContextType : state.Mode;
+        return new(depth, type, dialogueActive, CurrentNavigationWindow(mobileMenu, textRequest, windowOverride));
+    }
+
+    private NavigationWindow CurrentNavigationWindow(MobileMenuSnapshot? mobileMenu = null,
+        MobileTextRequest? textRequest = null, NavigationWindow? windowOverride = null)
+    {
+        if (windowOverride is { } window) return window;
+        if (mobileMoviePlaying) return NavigationWindow.Movie;
+        if (mobileOverlayOverride == MobileOverlayKind.CombatSelection) return NavigationWindow.CombatSelection;
+        if (mobileOverlayOverride == MobileOverlayKind.ExperienceAllocation) return NavigationWindow.ExperienceAllocation;
+        if (mobileSettingsMenu is not null) return NavigationWindow.Settings;
+        if (blockingControls) return NavigationWindow.Pause;
+        if (mobileOverlayOverride == MobileOverlayKind.Navigation) return NavigationWindow.ControlReference;
+        if (textRequest is not null || mobileProfileRequestId is not null) return NavigationWindow.ProfileName;
+        if (mobileProfilesOpen) return string.IsNullOrEmpty(mobileProfileNotice) ? NavigationWindow.ProfileList : NavigationWindow.NativeNotice;
+        if (mobileMenu?.Modal?.Kind == MobileMenuModalKind.Confirmation) return NavigationWindow.NativeConfirmation;
+        if (mobileMenu?.Modal?.Kind == MobileMenuModalKind.Notice || !string.IsNullOrEmpty(mobileMenu?.Notice))
+            return NavigationWindow.NativeNotice;
+        if (dialogueActive) return NavigationWindow.None;
+        if (battleActive) return NavigationWindow.Combat;
+
+        return state.Mode switch
+        {
+            GameMode.MainMenu when menu.Confirmation => NavigationWindow.MainMenuConfirmation,
+            GameMode.Town when town.LeaveConfirmation => NavigationWindow.TownLeaveConfirmation,
+            GameMode.Shop when trade?.InsufficientFunds == true => NavigationWindow.ShopInsufficientFunds,
+            GameMode.Shop when trade?.QuantityActive == true => NavigationWindow.ShopQuantity,
+            GameMode.Shop => NavigationWindow.ShopList,
+            GameMode.Status when statusRuntime.Menu.DetailActive && statusRuntime.Menu.Page == 0 && statusRuntime.Equipment.Conflict
+                => NavigationWindow.StatusEquipmentConflict,
+            GameMode.Status when statusRuntime.Menu.DetailActive && statusRuntime.Menu.Page == 0 && statusRuntime.Equipment.Unavailable
+                => NavigationWindow.StatusEquipmentUnavailable,
+            GameMode.Status when statusRuntime.Menu.DetailActive && statusRuntime.Menu.Page == 0 && statusRuntime.Equipment.Dialog == 1
+                => NavigationWindow.StatusEquipmentDialog,
+            GameMode.Status when statusRuntime.Menu.DetailActive && statusRuntime.Menu.Page == 0 && statusRuntime.Equipment.ListActive
+                => NavigationWindow.StatusEquipmentList,
+            GameMode.Status when statusRuntime.Menu.DetailActive && statusRuntime.Menu.Page is 1 or 3 or 4
+                && statusRuntime.TextList?.DescriptionOpen == true => NavigationWindow.StatusTextDescription,
+            GameMode.Status when statusRuntime.Menu.DetailActive => NavigationWindow.StatusDetail,
+            GameMode.Status => NavigationWindow.Status,
+            GameMode.Save or GameMode.Load when persistenceMenu.Failure is not null || persistenceMenu.EmptyNotice
+                => NavigationWindow.SaveLoadNotice,
+            GameMode.Save or GameMode.Load when persistenceMenu.Confirmation => NavigationWindow.SaveLoadConfirmation,
+            GameMode.Dungeon when dungeon is { Modal: not 0 } => NavigationWindow.DungeonModal,
+            GameMode.Settings => NavigationWindow.Settings,
+            _ when actions.RenderEnabled && actions.Depth >= 0 => NavigationWindow.ActionMenu,
+            _ => NavigationWindow.None
+        };
+    }
+
     private void PollSessionInput()
     {
         CheckLifetime();
@@ -91,13 +148,14 @@ public sealed partial class GameSession
         var mobileChannel = window as IMobileUiChannel;
         if (mobileChannel is not null) PublishMobileUiSnapshot(mobileChannel);
         // Retire the previous owner's edges before polling any fresh samples for the new view.
-        controls?.SetNavigationScope(actions.Depth, actions.ContextType, dialogueActive);
+        var navigationScope = CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest);
+        SetNavigationScope(navigationScope);
         controls?.Poll(window);
         if (mobileChannel is not null)
         {
             // Native menus use the freshly sampled input source for hints and scrolling.
             if (mobileUiSnapshot?.Menu is not null) PublishMobileUiSnapshot(mobileChannel);
-            PollMobileCommand(mobileChannel);
+            if (PollMobileCommand(mobileChannel)) SetNavigationScope(CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest));
         }
 #if ATRIA_FRAME_STATS
         if (benchmarkScene is not null)
@@ -131,6 +189,9 @@ public sealed partial class GameSession
             ShowPause(false);
         }
     }
+
+    private void SetNavigationScope(NavigationScopeKey scope) =>
+        controls?.SetNavigationScope(scope.Depth, scope.Type, scope.Dialogue, scope.Window);
 
     private void ShowPause(bool battle, CombatExecutionHost? combat = null)
     {
@@ -230,7 +291,7 @@ public sealed partial class GameSession
                 screen.Update();
                 background.CopyTo(host.FrameBuffer);
                 screen.Draw(host.FrameBuffer);
-            }, MobileOverlayKind.None);
+            }, MobileOverlayKind.None, NavigationWindow.Settings);
         }
         finally
         {
@@ -282,7 +343,7 @@ public sealed partial class GameSession
                         ("quick4", controls.Hint(0, GameAction.Quick4))),
                     GameText.Get("ui.controls.shortcutsExplanation")
                 );
-            }, MobileOverlayKind.Navigation);
+            }, MobileOverlayKind.Navigation, NavigationWindow.ControlReference);
         }
         finally
         {
@@ -298,7 +359,8 @@ public sealed partial class GameSession
         }
     }
 
-    private void RunControlModal(Func<bool> closed, Action updateAndDraw, MobileOverlayKind? overlayOverride = null)
+    private void RunControlModal(Func<bool> closed, Action updateAndDraw, MobileOverlayKind? overlayOverride = null,
+        NavigationWindow? navigationWindow = null)
     {
         var customPresentation = host.PresentCustomFrame;
         using IDisposable? mobileInputScope = host.BeginMobileOverlayScope?.Invoke(overlayOverride);
@@ -312,8 +374,11 @@ public sealed partial class GameSession
                 clock.SetSuspended(!host.Focused);
                 CheckLifetime();
                 if (window is IMobileUiChannel mobileChannel) PublishMobileUiSnapshot(mobileChannel);
+                var navigationScope = CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest, navigationWindow);
+                SetNavigationScope(navigationScope);
                 controls.Poll(window);
-                PollMobileUi();
+                if (PollMobileUi())
+                    SetNavigationScope(CurrentNavigationScope(mobileUiSnapshot?.Menu, mobileUiSnapshot?.TextRequest, navigationWindow));
                 if (!host.Focused)
                 {
                     Thread.Sleep(15);

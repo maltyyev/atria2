@@ -218,8 +218,8 @@ public readonly struct TownInputView
     public bool TakeMobilePrevious() => router.TakeMobileTownPrevious();
     /// <summary>Consumes one touch-only edge that selects the next town object.</summary>
     public bool TakeMobileNext() => router.TakeMobileTownNext();
-    /// <summary>Consumes one queued touch quantity step: Up is +1 and Down is -1.</summary>
-    public int TakeMobileQuantityAdjustment() => router.TakeMobileTownQuantityAdjustment();
+    /// <summary>Consumes one quantity step from either a menu key or a touch edge: Up is +1 and Down is -1.</summary>
+    public int TakeQuantityAdjustment() => Menu(TownAction.Up) ? 1 : Menu(TownAction.Down) ? -1 : 0;
     /// <summary>Reads held action state for one player.</summary>
     public bool Held(int player, TownAction action) => router.Held(player, Map(action));
     /// <summary>Consumes the first matching menu action from either player.</summary>
@@ -227,7 +227,6 @@ public readonly struct TownInputView
     /// <summary>Consumes one player's town menu action.</summary>
     public bool PlayerMenu(int player, TownAction action, bool allowRepeat = false) => router.PlayerMenu(player, Map(action), allowRepeat);
     internal bool QueryLegacyTownScan(byte scan) => router.QueryLegacyMenuScan(scan);
-    internal bool HeldLegacyTownScan(byte scan) => router.HeldLegacyMenuScan(scan);
 
     private static GameAction Map(TownAction action) => action switch
     {
