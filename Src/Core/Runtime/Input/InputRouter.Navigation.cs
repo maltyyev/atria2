@@ -41,23 +41,6 @@ public sealed partial class InputRouter
         }
     }
 
-    internal bool HeldMenuDirection(GameAction action)
-    {
-        int stick = MenuStick(action);
-        if (stick < 0) return false;
-        for (int player = 0; player < Profile.Players.Length; player++)
-            if (Held(player, Profile.Players[player].Bindings[(int)action])) return true;
-
-        for (int player = 0; player < Profile.Players.Length; player++)
-        {
-            int token = PlayerStickToken(player, stick);
-            if (token >= 0 && RawHeld(token)) return true;
-        }
-
-        int fallback = MenuFallback(action);
-        return fallback >= 0 && RawHeld(fallback);
-    }
-
     internal bool PlayerMenu(int player, GameAction action, bool repeat = false)
     {
         if (Press(player, action, repeat)) return true;

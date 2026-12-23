@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <AssemblyName>Atria.Ios</AssemblyName>
-    <Version>0.19.3-ios.6</Version>
+    <Version>0.19.3-ios.7</Version>
     <DefineConstants Condition="'$(ATRIA_FRAME_STATS)' == '1'">$(DefineConstants);ATRIA_FRAME_STATS</DefineConstants>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RootNamespace>Atria.Hosts.Ios</RootNamespace>

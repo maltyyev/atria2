@@ -76,9 +76,7 @@ public readonly record struct ShopInput(
     bool Left = false,
     bool Right = false,
     bool Up = false,
-    bool Down = false,
-    bool HeldUp = false,
-    bool HeldDown = false
+    bool Down = false
 );
 public readonly record struct ShopInputResult(int Sound = -1, bool ReturnToActionMenu = false)
 {
@@ -95,7 +93,6 @@ public sealed class ShopSession
     private readonly ItemCatalog items;
     private ShopStock data = new();
     private ShopStock? persistent;
-    private int repeatCounter;
     public bool Buying
     {
         get; private set;
@@ -406,19 +403,8 @@ public sealed class ShopSession
             return new(4);
         }
 
-        if (input.Up || (input.HeldUp && !input.Down))
+        if (input.Up)
         {
-            if (input.Up)
-            {
-                repeatCounter = 0;
-            }
-            else
-            {
-                repeatCounter = unchecked(repeatCounter + 1);
-                if (repeatCounter < 2) return new();
-                repeatCounter = 0;
-            }
-
             if (Quantity < available && !InsufficientFunds)
             {
                 Quantity++;
@@ -428,19 +414,8 @@ public sealed class ShopSession
             return Buying ? new() : new(1);
         }
 
-        if (input.Down || (input.HeldDown && !InsufficientFunds))
+        if (input.Down)
         {
-            if (input.Down)
-            {
-                repeatCounter = 0;
-            }
-            else
-            {
-                repeatCounter = unchecked(repeatCounter + 1);
-                if (repeatCounter < 2) return new();
-                repeatCounter = 0;
-            }
-
             if (Quantity > 1 && !InsufficientFunds)
             {
                 Quantity--;

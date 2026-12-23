@@ -395,6 +395,12 @@ if (args.Length == 2 && args[1] == "--dungeon-switch")
     return;
 }
 
+if (args is ["--pad-sampling"])
+{
+    Tests.Windows.Controls.ControlRedesignTests.MeasurePadSampling();
+    return;
+}
+
 if (args.Length == 2 && args[1] == "--controls")
 {
     Console.WriteLine(Tests.Windows.Controls.ControlRedesignTests.Run(args[0]));

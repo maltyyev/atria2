@@ -93,14 +93,6 @@ public static class InteriorTests
             && touchQuantityState.OwnedItems[0] == 0 && touchQuantityState.AvailableItems[0] == 0,
             "Touch quantity-down stops at one without charging or changing inventory before confirmation.");
 
-        var heldQuantityShop = new ShopSession(new GameState { Money = 100 }, items);
-        heldQuantityShop.BeginBuy(ShopStock.FromCatalog(ShopCatalog.Parse(quantityShopBytes), 0));
-        heldQuantityShop.HandleInput(new(Confirm: true));
-        heldQuantityShop.HandleInput(new(HeldUp: true));
-        Check(heldQuantityShop.Quantity == 1, "Physical quantity hold waits for its existing repeat cadence.");
-        heldQuantityShop.HandleInput(new(HeldUp: true));
-        Check(heldQuantityShop.Quantity == 2, "Physical quantity hold still repeats after two polls.");
-
         state = new GameState
         {
             Money = 10
@@ -116,8 +108,7 @@ public static class InteriorTests
         Check(session.HandleInput(new(Confirm: true)).Sound == 6, "Buy sound after completed transaction.");
         Check(state.Money == 89 && state.OwnedItems[0] == 1 && state.AvailableItems[0] == 1 && stock.Count(0) == 1 && stock.Item(0, 0) == 84, "Buy updates both banks, money and persistent stock compaction.");
         session.HandleInput(new(Confirm: true));
-        session.HandleInput(new(HeldUp: true));
-        session.HandleInput(new(HeldUp: true));
+        session.HandleInput(new(Up: true));
         session.HandleInput(new(Confirm: true));
         Check(state.Money == 81 && state.ResourceCounterDc88 == 2 && stock.Count(0) == 0 && session.Row == -1, "Special item quantity and native empty-list cursor.");
         state = new GameState();
@@ -138,8 +129,7 @@ public static class InteriorTests
         session = new(state, items);
         session.BeginBuy(stock);
         session.HandleInput(new(Confirm: true));
-        session.HandleInput(new(HeldUp: true));
-        session.HandleInput(new(HeldUp: true));
+        session.HandleInput(new(Up: true));
         session.HandleInput(new(Confirm: true));
         Check(state.Money == 2 && state.OwnedItems[0] == 2, "Native signed IMUL cost wraps before affordability comparison.");
         ShopRendererTests.Run(root);

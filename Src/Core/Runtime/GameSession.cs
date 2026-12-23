@@ -206,16 +206,32 @@ public sealed partial class GameSession : IScriptEffects
 
 #if ATRIA_FRAME_STATS
     /// <summary>Observe navigation changes at the handler boundary, before scripts can enter a different loop.</summary>
-    private (int Mode, int Depth, int Menu, int Selection, bool Moving) NavigationSample() =>
-        (state.Mode, actions.Depth, actions.ContextType,
-            actions.Depth >= 0 ? actions.Selection : state.Mode switch
-            {
-                GameMode.MainMenu => (int)menu.Selection,
-                GameMode.Town => town.Selection,
-                _ => -1
-            },
+    private (int Mode, NavigationScopeKey Scope, int Selection, int Quantity, int Category,
+        (int Page, int Actor, int Slot, int Row, bool Remove, bool Change, int TextRow, int Offset) Status,
+        bool Moving) NavigationSample()
+    {
+        var scope = CurrentNavigationScope();
+        var shop = state.Mode == GameMode.Shop ? trade : null;
+        var equipment = statusRuntime.Equipment;
+        var list = statusRuntime.TextList;
+        int selection = scope.Depth >= 0 ? actions.Selection : state.Mode switch
+        {
+            GameMode.MainMenu => (int)menu.Selection,
+            GameMode.Town => town.Selection,
+            GameMode.Shop when shop is not null => shop.Scroll + shop.Row,
+            GameMode.Dungeon when dungeon is { Modal: not 0 } => dungeon.Selection,
+            _ => -1
+        };
+        int quantity = state.Mode == GameMode.Dungeon ? dungeon?.TorchCost ?? 0 : shop?.Quantity ?? 0;
+        return (state.Mode, scope, selection, quantity, shop?.Category ?? -1,
+            state.Mode == GameMode.Status
+                ? (statusRuntime.Menu.Page, statusRuntime.Menu.SelectedActor, equipment.Slot,
+                    equipment.Scroll + equipment.Row, equipment.RemoveSelected, equipment.ChangeSelected,
+                    list is null ? -1 : list.Scroll + list.Row, statusRuntime.DescriptionOffset)
+                : default,
             state.Mode == GameMode.World && exploration?.Moving == true ||
             state.Mode == GameMode.Dungeon && dungeon?.Motion.Moving == true);
+    }
 #endif
 
     private int Execute()
@@ -307,7 +323,10 @@ public sealed partial class GameSession : IScriptEffects
                 {
                     var after = NavigationSample();
                     string? change = beforeInput.Mode != after.Mode ? "mode"
-                        : beforeInput.Depth != after.Depth || beforeInput.Menu != after.Menu ? "menu"
+                        : beforeInput.Scope != after.Scope ? "menu"
+                        : beforeInput.Quantity != after.Quantity ? "quantity"
+                        : beforeInput.Category != after.Category ? "category"
+                        : beforeInput.Status != after.Status ? "status"
                         : beforeInput.Selection != after.Selection ? "selection"
                         : beforeInput.Moving != after.Moving ? "movement" : null;
                     command = controls.LastRead.WithChange(change);

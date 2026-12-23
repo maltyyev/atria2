@@ -274,26 +274,13 @@ public sealed partial class DungeonController
             }
 
             int direction = query(binding.Up) ? 1 : query(binding.Down) ? -1 : 0;
-            bool pressed = direction != 0;
-            if (!pressed)
-            {
-                direction = held(binding.Up) ? 1 : held(binding.Down) ? -1 : 0;
-            }
             if (direction != 0)
             {
-                bool canAdjust = direction > 0 ? CanIncreaseTorchCost() : CanDecreaseTorchCost();
-                if (pressed)
-                {
-                    torchAdjustCalls = 0;
-                }
-                else if (!canAdjust || ++torchAdjustCalls < 2)
-                {
-                    return result;
-                }
-                if (canAdjust)
+                // Retained in old snapshots and visibility alias 117. The input router owns repeat timing.
+                torchAdjustCalls = 0;
+                if (direction > 0 ? CanIncreaseTorchCost() : CanDecreaseTorchCost())
                 {
                     TorchCost += direction;
-                    torchAdjustCalls = 0;
                     Sound(5);
                 }
             }

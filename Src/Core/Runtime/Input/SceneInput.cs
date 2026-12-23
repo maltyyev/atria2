@@ -218,8 +218,9 @@ public readonly struct TownInputView
     public bool TakeMobilePrevious() => router.TakeMobileTownPrevious();
     /// <summary>Consumes one touch-only edge that selects the next town object.</summary>
     public bool TakeMobileNext() => router.TakeMobileTownNext();
-    /// <summary>Consumes one quantity step from either a menu key or a touch edge: Up is +1 and Down is -1.</summary>
-    public int TakeQuantityAdjustment() => Menu(TownAction.Up) ? 1 : Menu(TownAction.Down) ? -1 : 0;
+    /// <summary>Physical controls use menu repeat timing. Touch contributes only fresh presses.</summary>
+    public int TakeQuantityAdjustment() => Menu(TownAction.Up, allowRepeat: true) ? 1
+        : Menu(TownAction.Down, allowRepeat: true) ? -1 : 0;
     /// <summary>Reads held action state for one player.</summary>
     public bool Held(int player, TownAction action) => router.Held(player, Map(action));
     /// <summary>Consumes the first matching menu action from either player.</summary>

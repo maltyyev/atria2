@@ -9,6 +9,39 @@ namespace Tests.Ios;
 
 public static class MobileInputChecks
 {
+    /// <summary>Drive the real menu without a display callback and check the first changed raster in both directions.</summary>
+    public static void CheckMenuFrames(MobileWindow window, MobilePresenter frames, uint[] pixels, int sequence)
+    {
+        using var snapshot = System.Text.Json.JsonDocument.Parse(CopySnapshot(window));
+        Check(snapshot.RootElement.GetProperty("scene").GetString() == "main", "Cold start did not reach main.");
+        uint[] original = pixels.ToArray();
+        var neutral = new PadSample(true, 0, 0, 0, 0, 0, 0, 0);
+        foreach (var button in new[] { GamepadButtons.DpadDown, GamepadButtons.DpadUp })
+        {
+            long start = Environment.TickCount64;
+            window.SubmitPad(0, neutral with { Buttons = (ushort)button });
+            window.SubmitPad(0, neutral);
+            int next = sequence;
+            while (next == sequence && Environment.TickCount64 - start < 3000)
+            {
+                Thread.Sleep(16);
+                next = frames.CopyFrame(pixels, out _, out _, sequence);
+            }
+            long elapsed = Environment.TickCount64 - start;
+            Check(next > sequence && pixels.AsSpan().SequenceEqual(original) == (button == GamepadButtons.DpadUp),
+                $"First published image did not match {button}.");
+            Console.WriteLine($"Menu {button}: copied changed image {sequence} -> {next} after {elapsed} ms.");
+            sequence = next;
+        }
+    }
+
+    private static byte[] CopySnapshot(MobileWindow window)
+    {
+        byte[] json = new byte[window.CopyUiSnapshot([])];
+        Check(json.Length > 0 && window.CopyUiSnapshot(json) == json.Length, "Missing cold-start UI snapshot.");
+        return json;
+    }
+
     public static string RunContextHandoff()
     {
         CheckCapturedEdges();
@@ -51,7 +84,36 @@ public static class MobileInputChecks
             && !router.WorldInput.Press(0, WorldAction.Right),
             "Two rapid world-direction taps were not preserved as separate one-shot actions.");
 
-        return "mobile context handoff: fresh press delivered, held press does not repeat";
+        // No presenter or Metal requests. Alternate physical and touch confirmation bursts.
+        router.SetMobileContext(4, MobileOverlayKind.Navigation, directionsAreMenu: true);
+        window.PublishUiSnapshot(Snapshot(4, 4));
+        var neutral = new PadSample(true, 0, 0, 0, 0, 0, 0, 0);
+        window.SubmitPad(0, neutral);
+        router.Poll(window);
+        foreach (bool physical in new[] { true, false, true })
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                if (physical)
+                {
+                    window.SubmitPad(0, neutral with { Buttons = (ushort)GamepadButtons.A });
+                    window.SubmitPad(0, neutral);
+                }
+                else
+                {
+                    window.SubmitTouchActivity(0);
+                    window.SubmitTouchState(new(4, 0, 0, MobileTouchButtons.A));
+                    window.SubmitTouchState(new(4, 0, 0, MobileTouchButtons.None));
+                }
+            }
+            router.Poll(window);
+            Check(router.CurrentInputSource.Kind == (physical ? InputSourceKind.Gamepad : InputSourceKind.Touch),
+                "The active device did not follow the confirmation burst.");
+            for (int i = 0; i < 8; i++)
+                Check(router.MenuInput.Menu(MenuAction.Confirm), "Lost confirmation before display request.");
+            Check(!router.MenuInput.Menu(MenuAction.Confirm), "Extra confirmation after release.");
+        }
+        return "Mobile handoff PASS: fresh press, held direction, rapid world taps, 24 pad/touch/pad confirmations without rendering.";
     }
 
     /// <summary>Drive all events before polling, as happens during a long frame or a paused renderer.</summary>
@@ -158,6 +220,20 @@ public static class MobileInputChecks
             Check(!trace.Contains("id=43 ") && trace.Contains("scene=dialogue")
                 && trace.Contains("id=44 device=Touch action=Confirm read=edge")
                 && trace.Contains("change=completed changedMs=161"), "Incorrect dialogue attribution.");
+
+            // These steps can fall inside the normal 250 ms sampling window.
+            int previousFrame = frames.CopyFrame(pixels, out _, out _, third);
+            foreach (var (device, change) in new[] { (InputSourceKind.Gamepad, "selection"),
+                (InputSourceKind.Gamepad, "quantity"), (InputSourceKind.Touch, "quantity") })
+            {
+                frames.ObserveStep(new("shop", 170, 172,
+                    new(45 + previousFrame, device, "MenuUp", false, 5, 5, 169, 170, 171, change), false, false, 0));
+                pixels[0]++;
+                frames.Present(pixels);
+                uint[] copy = [0];
+                previousFrame = frames.CopyFrame(copy, out _, out _, previousFrame);
+                Check(frames.TraceCopy && copy[0] == pixels[0], "Missed a changed quantity or device switch.");
+            }
         }
         finally { Console.SetOut(previous); }
     }

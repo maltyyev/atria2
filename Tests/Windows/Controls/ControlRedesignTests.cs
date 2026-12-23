@@ -158,6 +158,51 @@ public static class ControlRedesignTests
         public void Vibrate(int slot, ushort left, ushort right) { }
     }
 
+    private sealed class TimedPads : IGamepadDevice
+    {
+        public readonly long[] Times = new long[401];
+        public volatile bool Complete;
+        private int count;
+
+        public PadSample Read(int slot)
+        {
+            if (slot != 0) return default;
+            if (!Complete)
+            {
+                Times[count++] = System.Diagnostics.Stopwatch.GetTimestamp();
+                Complete = count == Times.Length;
+            }
+            // Two short presses separated by neutral while the game thread is idle.
+            return new(true, count is 50 or 52 ? (ushort)GamepadButtons.DpadUp : (ushort)0, 0, 0, 0, 0, 0, 0);
+        }
+
+        public void Vibrate(int slot, ushort left, ushort right) { }
+    }
+
+    /// <summary>Estimate misses before capture for uniformly phased pulses. Never gate CI on host scheduling.</summary>
+    public static void MeasurePadSampling()
+    {
+        var device = new XInputDevice();
+        Console.WriteLine($"Connected XInput slots: {Enumerable.Range(0, 4).Count(i => device.Read(i).Connected)}");
+        var source = new TimedPads();
+        var window = new Window();
+        var bindings = ControlBindings.Parse(new byte[64]);
+        using var sampled = new Atria.Infrastructure.Input.SampledGamepads(source, window);
+        using var router = new InputRouter(ControlProfile.Defaults(bindings), bindings, sampled);
+        Check(SpinWait.SpinUntil(() => source.Complete, 15000), "Controller sampling timed out.");
+        router.Poll(window);
+        Check(router.TownInput.TakeQuantityAdjustment() == 1 && router.TownInput.TakeQuantityAdjustment() == 1
+            && router.TownInput.TakeQuantityAdjustment() == 0, "Buffered DPad presses dropped or duplicated.");
+        double[] gaps = source.Times.Zip(source.Times.Skip(1),
+            (a, b) => System.Diagnostics.Stopwatch.GetElapsedTime(a, b).TotalMilliseconds).Order().ToArray();
+        Console.WriteLine($"Synthetic pad: 2/2 delivered. {gaps.Length} intervals, median {gaps[199]:F2} ms, p95 {gaps[379]:F2} ms, max {gaps[^1]:F2} ms.");
+        foreach (int width in new[] { 4, 8, 12, 16, 25, 50 })
+        {
+            double missed = gaps.Sum(gap => Math.Max(0, gap - width)) / gaps.Sum();
+            Console.WriteLine($"Estimated miss fraction for {width} ms: {missed:P2}");
+        }
+    }
+
     /// <summary>A press and release while the game thread is idle must reach the next step exactly once.</summary>
     private static void CheckSnapshotCapture(ControlBindings legacy)
     {

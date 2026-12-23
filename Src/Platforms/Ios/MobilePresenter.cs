@@ -40,6 +40,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     private long budgetMs, waitTicks;
     private SceneStepTiming? step, publishedStep;
     private long publishedAt, acquiredAt, lastReport, lastStep;
+    private Atria.Core.Contracts.Input.InputSourceKind? lastReportedDevice;
     private int repeats;
     private Acquisition? report;
     /// <summary>Only the copy thread sets this marker. A cached poll must never request a second submission trace.</summary>
@@ -72,7 +73,8 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
         long gap = now - acquiredAt;
         if (publishedStep is { } s)
         {
-            bool sample = s.Command is { } c && (now - lastReport >= 250 ||
+            bool sample = s.Command is { } c && (now - lastReport >= 250 || c.Device != lastReportedDevice ||
+                c.Change is "quantity" or "category" or "status" or "menu" ||
                 c.Taken - c.Captured >= 100 || c.CaptureContext != c.ReadContext);
             if (previous > 0 && acquiredAt != 0 && (gap >= 50 || sample))
             {
@@ -80,6 +82,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
                 report = new(s, previous, sequence, gap, lastStep == 0 ? 0 : s.Start - lastStep,
                     publishedAt, now, repeats);
                 lastReport = now;
+                if (s.Command is { } input) lastReportedDevice = input.Device;
             }
             lastStep = s.End;
         }

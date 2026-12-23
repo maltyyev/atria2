@@ -220,10 +220,12 @@ if (args.Length == 2)
     {
         while (timeout.Elapsed.TotalSeconds < 20 && !task.IsCompleted)
         {
-            if (frames.CopyFrame(pixels, out int width, out int height) > 0)
+            int sequence = frames.CopyFrame(pixels, out int width, out int height);
+            if (sequence > 0)
             {
                 if (!menuSeen && (width, height) == (2560, 1440))
                 {
+                    MobileInputChecks.CheckMenuFrames(sessionWindow, frames, pixels, sequence);
                     menuSeen = true;
                     menuTime = timeout.ElapsedMilliseconds;
                 }

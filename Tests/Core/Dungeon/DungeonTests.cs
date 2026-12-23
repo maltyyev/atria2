@@ -184,7 +184,9 @@ public static class DungeonTests
         Check(runtime.TorchCost == 1, "torch modal does not use horizontal held keys");
         runtime.Input(binding, _ => false, scan => scan == 200);
         runtime.Input(binding, _ => false, scan => scan == 200);
-        Check(runtime.TorchCost == 2, "torch modal uses native UP held everysecond eligible call");
+        Check(runtime.TorchCost == 1, "Raw held direction must not bypass timed menu repeats.");
+        runtime.Input(binding, scan => scan == binding.Up, scan => scan == binding.Up);
+        Check(runtime.TorchCost == 2, "A timed menu step changes torch cost exactly once.");
         runtime.OpenTorch();
         int touchUpReads = 0;
         bool OneTouchUp(byte scan) => scan == binding.Up && touchUpReads++ == 0;
