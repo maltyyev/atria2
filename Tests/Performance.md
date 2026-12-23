@@ -1164,9 +1164,28 @@ The iPhone build 39 shop trace contained 20 distinct gamepad direction presses r
 
 To reproduce on the managed mobile host, sell an item from a stack of five. Open the quantity selector with A, hold Up for four polls, release it, press and release Right, cancel with B and poll at neutral. In build 39 the quantity remained at one and the category advanced from zero to one on the neutral poll. Check both D-pad and stick with the touch overlay enabled. Also verify that a held touch changes the quantity once, that a held physical direction cannot cross windows and that releasing and pressing again works immediately.
 
-On the same managed session with build 40, four polls with Up held produced 2, 2, 3, 3 on both D-pad and left stick. After Right, release and B, all three neutral polls retained category zero and row zero. Up, hold, release, Up, release, Down on the touch overlay ended at two. These are PC observations with an isolated save directory. Confirm the feel on physical hardware separately.
+On the same managed session with build 40, four polls with Up held produced 2, 2, 3, 3 on both D-pad and left stick. After Right, release and B, all three neutral polls retained category zero and row zero. Up, hold, release, Up, release, Down on the touch overlay ended at two. These are PC observations with an isolated save directory.
 
 The [navigation tests](Core/Input/ShopNavigationScopeTests.cs) keep action depth and menu type fixed while switching the window that owns input. Changing either of those values would also clear the queue in build 39 and hide the regression. The [session](../Src/Core/Runtime/GameSession.Controls.cs) identifies the active window before polling devices. The [router](../Src/Core/Runtime/Input/InputRouter.Navigation.cs) retires unused presses and suppresses held controls until release. A fresh press in the same window has no age threshold.
+
+### Build 40 iPhone session
+
+On 23 December 2026, 19:46:35–19:50:39 UTC, the player reported normal operation. The session started in the main menu without a preceding pause. The last inactive period has no subsequent activation in this run. The player had already confirmed resume and controller reconnection in build 39.
+
+| Sampled gamepad commands | Build 39, session starting 19:58 UTC on 22 December | Build 40 |
+| --- | ---: | ---: |
+| Shop commands with distinct IDs | 44 | 34 |
+| Shop commands read in another context | 20 | 0 |
+
+In build 40, all 166 distinct sampled IDs had equal `captureContext` and `readContext`. The sample included 33 status commands, 42 dialogue confirmations and 10 dungeon commands. All sampled inputs came from the gamepad. The player’s report covers the result on screen. The trace does not record exact quantities, item rows or equipment, and 74 first observations have `change=unknown`. This run cannot establish touch coverage or count every press.
+
+For each ID take the first `SceneFrame` and match `to` to `FrameSubmit.sequence` in the same run. The median, nearest-rank p95 and maximum of `actionMs − inputMs` were 11, 30 and 32 ms. For `copyMs − inputMs + copyToCommitUs / 1000` they were 29.46, 47.60 and 69.44 ms. This estimates submission of the first matched sample, which may precede the intended visual change. Neither metric measures physical display latency.
+
+**Work to isolate in [stage 10](OptimizationPlan.md#10-распространить-подход-на-остальные-сцены-графику-и-звук).**
+
+- Shop inputs 49 (Back) and 50 (MenuDown) were 22,064 ms apart. The `FrameStats` window ending 19:47:22 UTC covered 10,003 ms, 601 new images and 3,516 ms of process CPU time (35.15% of one core). The selection arrow animates. Count actual changes and full redraws before estimating avoidable work.
+- Managed copy gaps in dialogue were 50, 50 and 66 ms at sequences 3393, 3527 and 3603. The two post-combat dialogue samples at 6987 and 14235 had gaps of 63 and 97 ms. Attribute by sequence, since a nested dialogue can be reported under its parent in host statistics.
+- Gaps ending in town (522), world (14698) and dungeon (14906) were 84, 67 and 66 ms. At 14698 an autosave marker and two collections coincided with the interval. ID 562 appears at both dialogue completion (14697) and return to the map (14698). The enclosing step began before the nested dialogue, so `sinceStepMs=−4045` cannot be used as latency. These gaps alone do not establish a visible stall or its cause.
 
 ## PC scene clocks and scheduling
 
