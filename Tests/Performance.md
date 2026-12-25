@@ -1,6 +1,6 @@
 # Performance checks
 
-[Current plan](OptimizationPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
+[Current plan](OptimizationPlan.md) · [Profiling protocol](Profiling.md) · [Rendering experiments](RenderingPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
 
 This is a chronological measurement log. Read each result with its build, scenario, units and instrumentation. The [acceptance criteria](OptimizationPlan.md#как-принимаем-изменения) describe future checks. A measured frame submission, a simulation step and an iteration of the old outer loop count different work.
 
@@ -935,7 +935,7 @@ The perceived tempo alone cannot establish equivalent combat mechanics.
 
 ## Optimization plan
 
-The [third plan](OptimizationPlan.md) combines the original performance work with the combat timing experiments through build 33. Its [twelve stages](OptimizationPlan.md#порядок-работы) separate simulation ownership, scheduling, input, collision and presentation from a later change to AI tactics. They include unplugged battery tests and removal of the temporary benchmark. The proposed coordinator and AI are outside the measurements above.
+The [fourth plan](OptimizationPlan.md) has [fourteen stages](OptimizationPlan.md#порядок-работы). Stage 6 profiles the whole game. Stages 7 and 8 separate demand for frames from the cost of composing each frame. Stage 9 covers coordination and the recovery work formerly called stage 6. [The mapping](OptimizationPlan.md#соответствие-версии-3) preserves the meaning of the earlier records. These are planned experiments. The results above concern earlier builds.
 
 Build 16 remains the historical reference for live combat profiling. For the next rendering experiment use build 33 B at identical simulation times. Compare gameplay separately with A before changing the default.
 
@@ -1250,6 +1250,8 @@ The reference was the Windows working tree at 5d19670 with the existing local ba
 - Six paired Windows Release runs of `--combat-cost` alternated old/new order. Each ran 600 warmup steps and 3,001 measured steps. Game-thread allocations went from 35,004,872 to 34,952,840 bytes each time (52,032 fewer, about 0.15%). Median elapsed time was 1,199.6 vs 1,192.0 ms. Median process CPU time was 1,625.0 vs 1,570.3 ms, with overlapping ranges of 1,234–1,766 and 1,422–2,047 ms. All runs produced the same image and 4,335 random draws. This establishes a small allocation saving. CPU and iPhone energy gains are unproven.
 
 ## Stage 6 recovery and settings
+
+The heading uses plan version 3. The completed checks below now belong to [stage 9 of version 4](OptimizationPlan.md#восстановление-эффекты-и-интерфейс). [The new stage 6](Profiling.md) starts with a review of measurements from all scenes.
 
 The [host test](Core/Combat/CombatExecutionHostTests.cs) first ran against the old mana rule and then against [actor maintenance](../Src/Core/Game/Combat/CombatActorMaintenance.cs). The recipient still comes from the logical bar snapshot before input. While the target bar is visible, only the target's own ring qualifies. At bar expiry the hero qualifies again. Recovery still follows input and appears on the next snapshot. A full bar spends the tick, an absent ring leaves the deadline alone and equality does not trigger another tick. The test switches leaders without drawing.
 
