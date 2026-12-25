@@ -137,7 +137,7 @@ internal sealed class PartySpellDecision
         const int MeleeReach = 80, MeleeDepthTolerance = 14;
         if (frames.Any(f => f.Damage > 0))
         {
-            foreach (var enemy in runtime.Actors)
+            foreach (var enemy in runtime.ActorSlots)
             {
                 var target = enemy.State;
                 if (IsEnemy(enemy) && Math.Abs(target.Depth - image.State.Depth) < MeleeDepthTolerance

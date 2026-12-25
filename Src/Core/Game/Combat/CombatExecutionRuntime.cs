@@ -214,5 +214,5 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
     public void ShowRankNotice(int rank, uint milliseconds) => rankNotice(rank, milliseconds);
     private void SpawnHitParticle(CombatHitParticle value) => Particles.SpawnPositional(value, now, VisualDetail, sound);
     private void ApplyScreenEffect(uint flags) => Frames.Shake.ApplyFrame(flags);
-    private void Collide(CombatParticleState particle) => CombatParticleCollision.Apply(particle, entry.Runtime.Actors, state, magicActive, nextRandom, impacts);
+    private void Collide(CombatParticleState particle) => CombatParticleCollision.Apply(particle, entry.Runtime.ActorSlots, state, magicActive, nextRandom, impacts);
 }

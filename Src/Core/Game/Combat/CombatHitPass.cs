@@ -1,6 +1,3 @@
-using System.Buffers.Binary;
-using Atria.Core.Resources;
-
 namespace Atria.Core.Game.Combat;
 
 /// <summary>407520 actor-order hit pass, including one outer DD latch gate and per-target updates.</summary>
@@ -24,10 +21,10 @@ public sealed class CombatHitPass(CombatSceneRuntime runtime, CombatHitExecutor 
                 throw new InvalidOperationException("Active hit actor has no actual bindings.");
             }
 
+            // Spend one attempt even on a miss. All targets still see the same swing in slot order.
+            record.HitLatch = 0;
             for (int d = 0; d < actors.Length; d++)
             {
-                // Original clears DD on every target iteration; it does not recheck DD inside this pass.
-                record.HitLatch = 0;
                 CombatActorImage target = actors[d];
                 if (d == a || target.State.Health <= 0)
                 {

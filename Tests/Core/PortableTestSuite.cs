@@ -38,6 +38,7 @@ internal static class PortableTestSuite
         Console.WriteLine(Tests.Core.Combat.PartySpellTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatFrameSoundTests.Run(resourceRoot));
+        Console.WriteLine(Tests.Core.Combat.CombatHitPassTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatBalanceTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.State.HeroRosterTests.Run(resourceRoot));
         Console.WriteLine(Tests.Core.Combat.CombatSlowDurationTests.Run(resourceRoot));

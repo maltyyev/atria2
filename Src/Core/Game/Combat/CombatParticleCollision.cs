@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Atria.Core.Game.State;
 
 namespace Atria.Core.Game.Combat;
@@ -29,7 +28,7 @@ public static class CombatParticleCollision
     }
     public static int Apply(
         CombatParticleState particle,
-        IReadOnlyList<CombatActorImage> actors,
+        ReadOnlySpan<CombatActorImage> actors,
         GameState state,
         Func<bool> magicActive,
         Func<int> nextNativeRandom,
@@ -38,8 +37,9 @@ public static class CombatParticleCollision
     {
         var owner = particle.Owner ?? throw new InvalidOperationException("Damaging particle has no actual owner.");
         var first = particle.FirstFrame;
-        var sprite = particle.CurrentSprite;
-        int x = particle.SpriteX, y = particle.SpriteY, width = sprite.Width, height = sprite.Height, velocity = particle.VelocityX, hits = 0;
+        _ = particle.CurrentSprite; // Validate the binding even if the scene has no targets.
+        int velocityFacing = particle.VelocityX >= 0 ? 1 : -1;
+        int hits = 0;
         foreach (var target in actors)
         {
             CombatActorState t = target.State;
@@ -51,7 +51,6 @@ public static class CombatParticleCollision
             hits++;
             t.HitPriority = first.HitPriority;
             t.Invulnerable = 15;
-            int velocityFacing = velocity >= 0 ? 1 : -1;
             if ((t.ActionFlags & (int)CombatActionFlags.Guarding) == 0 || unchecked((sbyte)t.Facing) == velocityFacing)
             {
                 t.FrameInterval = CombatActorMaintenance.ModifyActionInterval(t, 30);

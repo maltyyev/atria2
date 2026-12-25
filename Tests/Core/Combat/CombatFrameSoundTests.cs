@@ -38,6 +38,7 @@ public static class CombatFrameSoundTests
             Check(runtimeSounds.SequenceEqual(new[] { expectedSound }) && actor.State.FrameIndex == 11 &&
                 actor.State.HitLatch == 1 && actor.State.AnimationDeadline == 64 && !markers.TryTake(100_000, out _),
                 "A skipped display lost, duplicated or retimed the real strike marker.");
+            CheckSkippedPoses(actor, expectedSound);
         }
 
         using var archive = BinderArchive.Open(Path.Combine(resourceRoot, "ANI.000"));
@@ -74,6 +75,42 @@ public static class CombatFrameSoundTests
         }
         Check(invalidSlots == 1, "Complete animation corpus contains exactly one known defective sound slot.");
         return "Combat frame sound regression: real WARRIOR strike, three INF variants, valid sound slot, complete ANI corpus and strict invalid-slot rejection passed.";
+    }
+
+    private static void CheckSkippedPoses(CombatActorImage actor, int strikeSound)
+    {
+        var cursor = actor.Animation!;
+        var state = new GameState();
+        var camera = new CombatCameraShake();
+        var queue = new SceneScheduler(1);
+        var sounds = new List<int>();
+        void Begin()
+        {
+            cursor.BeginSequenceCommand(27, 32, 0);
+            actor.State.FrameIndex = 6;
+            for (int i = 1; i <= 5; i++)
+                queue.Schedule(queue.Owner(0), 32_000 * i, StepPhase.Actors, ScheduledAction.AttackMarker);
+        }
+        void Advance(ScheduledStep step)
+        {
+            cursor.RebindFromFrameCounter();
+            CombatAnimationRuntime.Advance(actor, state, (uint)(step.DueUs / 1000), 0, () => 0,
+                sounds.Add, _ => { }, (_, _) => { }, _ => { }, () => { }, camera);
+        }
+
+        Begin();
+        queue.RunBatch(160_000, Advance);
+        Check(sounds.SequenceEqual([181, strikeSound]) && cursor.BoundFrameIndex == 10 && cursor.FrameIndex == 11,
+            "Missed intermediate poses must preserve the order and count of the WARRIOR sounds.");
+        sounds.Clear();
+        Begin();
+        var old = queue.Owner(0);
+        queue.RunBatch(96_000, Advance);
+        queue.Invalidate(0);
+        Check(!queue.Schedule(old, 128_000, StepPhase.Actors, ScheduledAction.AttackMarker),
+            "An interrupted attack cannot schedule a strike for the new occupant.");
+        queue.RunBatch(160_000, Advance);
+        Check(sounds.SequenceEqual([181]) && cursor.FrameIndex == 9, "An interrupted strike played its remaining markers.");
     }
 
     private static List<int> Play(CombatInfoCharacter info, AnimationFrame frame)

@@ -267,7 +267,7 @@ public sealed class CombatParticleMagicRuntime
         bool Roll(CombatActorImage target) => target.State.MagicRank < random() % 11;
         void Affect(int relation, Action<CombatActorImage> apply)
         {
-            foreach (var target in runtime.Actors)
+            foreach (var target in runtime.ActorSlots)
             {
                 if (Relation(owner, target) == relation)
                 {
@@ -343,7 +343,7 @@ public sealed class CombatParticleMagicRuntime
                 Affect(0, t => t.State.AttackBonus = unchecked(t.State.AttackBonus + (4)));
                 break;
             case 119:
-                foreach (var actor in runtime.Actors)
+                foreach (var actor in runtime.ActorSlots)
                 {
                     if (actor.Binding is not null)
                     {
@@ -443,7 +443,7 @@ public sealed class CombatParticleMagicRuntime
                 Spawn(owner, 300, 180, 400);
                 return true;
             case 141:
-                foreach (var t in runtime.Actors)
+                foreach (var t in runtime.ActorSlots)
                 {
                     if (Relation(owner, t) != 2 && Roll(t))
                     {

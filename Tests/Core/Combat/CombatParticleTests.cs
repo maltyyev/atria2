@@ -144,13 +144,15 @@ public static class CombatParticleTests
         {
         });
         Check(CombatParticleCollision.Apply(particle, [owner, target], state, () => false, () => throw new InvalidOperationException(), impact) == 1
-&& impact.Amount == 22 && impact.ReactionId == 3, "projectile two-stage nonmagic halving and reaction gates");
+&& impact.Amount == 22 && impact.ReactionId == 3 && impact.Events.SequenceEqual(["reaction", "damage"]), "projectile two-stage nonmagic halving and reaction gates");
         W(target.State, 0x240, 0);
         W(target.State, 0x11c, 0);
         W(target.State, 0x1c0, 5);
         impact = new();
         CombatParticleCollision.Apply(particle, [owner, target], state, () => true, () => 7, impact);
-        Check(impact.Amount == 86, "magic amount90/3+level3*20-(7mod5)*2 ignores nonmagic half flag");
+        Check(impact.Amount == 86 && impact.Events.SequenceEqual(["reaction", "damage"]), "magic amount90/3+level3*20-(7mod5)*2 ignores nonmagic half flag");
+        CheckContacts(particle, state);
+        CheckMissCost(particle, runtime, state);
         var shake = new CombatParticleScreenShake();
         shake.Apply(0x300);
         Check(shake.X == 5 && shake.Duration == 10, "lowest shake flag takes priority");
@@ -211,15 +213,87 @@ public static class CombatParticleTests
         return "Combat particles: native ring/frame/sound/mirror/deadline/order, actual EFFECT/MAGIC06 resources, projectile damage gates";
     }
 
+    private static void CheckMissCost(CombatParticleState shot, CombatSceneRuntime runtime, GameState state)
+    {
+        shot.Depth = int.MaxValue;
+        var impact = new Impact();
+        void Miss() => CombatParticleCollision.Apply(shot, runtime.ActorSlots, state, () => false, () => 0, impact);
+        for (int i = 0; i < 256; i++) Miss();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 4096; i++) Miss();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"4096 projectile misses over {runtime.Actors.Count} slots allocated {bytes} bytes.");
+        Check(bytes == 0, "Repeated projectile scans allocated memory.");
+    }
+
+    private static void CheckContacts(CombatParticleState shot, GameState state)
+    {
+        var caster = shot.Owner!;
+        caster.State.Health = caster.State.Active = 0;
+        var guard = new CombatActorImage();
+        var second = new CombatActorImage();
+        CombatActorImage[] actors = [caster, guard, second];
+        foreach (var actor in actors.AsSpan(1))
+        {
+            var t = actor.State;
+            t.Team = 2;
+            t.Rank = 1;
+            t.Depth = shot.Depth + shot.DepthTolerance;
+            t.HurtLeft = checked((short)(shot.SpriteX + shot.CurrentSprite.Width));
+            t.HurtTop = checked((short)(shot.SpriteY + shot.CurrentSprite.Height));
+            t.HurtRight = (short)(t.HurtLeft + 10);
+            t.HurtBottom = (short)(t.HurtTop + 10);
+        }
+
+        shot.VelocityX = 1;
+        shot.FirstFrame.HitPriority = 1;
+        guard.State.ActionFlags = (int)CombatActionFlags.Guarding;
+        guard.State.Facing = byte.MaxValue;
+        var log = new Impact();
+        int rolls = 0;
+        int Roll() => ++rolls;
+        int Apply() => CombatParticleCollision.Apply(shot, actors, state, () => true, Roll, log);
+        guard.State.Depth++;
+        second.State.HurtLeft++;
+        Check(Apply() == 0 && log.Events.Count == 0, "Outside depth or sprite edge by one.");
+        guard.State.Depth--;
+        second.State.HurtLeft--;
+        Check(Apply() == 1 && log.Events.SequenceEqual(["block", "expire"]) && second.State.Invulnerable == 0,
+            "A low-priority projectile ends on the first block at exact depth and corner contact.");
+
+        log.Events.Clear();
+        guard.State.Invulnerable = 0;
+        shot.FirstFrame.HitPriority = 2;
+        second.State.MagicDefense = 5;
+        Check(Apply() == 2 && log.Events.SequenceEqual(["block", "reaction", "damage"]) && rolls == 1,
+            "Higher priority continues in slot order after a block even after the caster dies.");
+        Check(Apply() == 0 && rolls == 1 && log.Events.Count == 3, "Repeat contact cannot bypass immunity.");
+        guard.State.Invulnerable = 0;
+        Check(Apply() == 0, "Equal projectile and target priority must miss.");
+        guard.State.HitPriority = 0;
+        guard.State.Facing = 1;
+        log.Events.Clear();
+        Check(Apply() == 1 && log.Events.SequenceEqual(["reaction", "damage"]), "Guard faces away from this shot.");
+    }
+
     private sealed class Impact : ICombatParticleImpactEffects
     {
         public int Amount, ReactionId;
-        public void Reaction(CombatActorImage owner, CombatActorImage target, int reaction) => ReactionId = reaction;
-        public void Damage(CombatActorImage owner, CombatActorImage target, int amount) => Amount = amount;
+        public readonly List<string> Events = [];
+        public void Reaction(CombatActorImage owner, CombatActorImage target, int reaction)
+        {
+            ReactionId = reaction;
+            Events.Add("reaction");
+        }
+        public void Damage(CombatActorImage owner, CombatActorImage target, int amount)
+        {
+            Amount = amount;
+            Events.Add("damage");
+        }
+        public void Block(CombatActorImage owner, CombatActorImage target) => Events.Add("block");
+        public void Expire(CombatParticleState particle) => Events.Add("expire");
         public void Launch(CombatActorImage owner, CombatActorImage target, CombatDeathReaction force) => throw new InvalidOperationException();
-        public void Block(CombatActorImage owner, CombatActorImage target) => throw new InvalidOperationException();
         public void Spawn(CombatHitParticle particle) => throw new InvalidOperationException();
-        public void Expire(CombatParticleState particle) => throw new InvalidOperationException();
     }
 
     private static void W(object bytes, int offset, int value) => LegacyActorFixture.WriteInt32LittleEndian(bytes.FixtureSpan(offset, 4), value);

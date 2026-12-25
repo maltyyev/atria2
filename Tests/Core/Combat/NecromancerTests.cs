@@ -165,6 +165,8 @@ public static class NecromancerTests
                 runtime.Summons.RemoveDead();
                 runtime.Summons.Cast(caster, CombatSummons.FirstEffect + count - 1, now);
                 var servants = runtime.Actors.Where(actor => actor.IsSummon && actor.State.Active != 0).ToArray();
+                Check(servants.All(actor => actor.State.HitLatch == 0 && actor.State.AttackRight == actor.State.AttackLeft &&
+                    actor.State.Invulnerable == 0), "a reused summon slot must not inherit an attack or immunity");
                 Check(servants.Length == count && servants.All(actor => actor.State.MaximumHealth == 288 / count), "summon choice and 1.5x HP budget");
                 Check(!runtime.Summons.CanSummon(caster), "no accumulated groups");
                 int mana = caster.State.Mana;
@@ -173,6 +175,9 @@ public static class NecromancerTests
                 caster.State.CommandScroll = 0;
                 CombatManualControl.ExecuteCommand(runtime, caster, state, now, false, _ => { }, _ => { }, _ => { });
                 Check(caster.State.Mana == mana, "occupied summon group does not consume mana");
+                servants[0].State.HitLatch = 1;
+                servants[0].State.AttackRight = 40;
+                servants[0].State.Invulnerable = 10;
                 servants[0].State.Health = 0;
                 runtime.Summons.RemoveDead();
                 Check(servants[0].State.Active == 0 && servants.Skip(1).All(actor => actor.State.Active != 0), "only killed servants disappear");

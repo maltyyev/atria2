@@ -95,7 +95,7 @@ public static class CombatStatusRuntime
         }
 
         bool selectedTeam = slot.TeamSide == 1;
-        foreach (CombatActorImage image in runtime.Actors)
+        foreach (CombatActorImage image in runtime.ActorSlots)
         {
             CombatActorState a = image.State;
             bool lowTeam = unchecked((sbyte)a.Team) < 100;
