@@ -1211,6 +1211,22 @@ For an isolated pulse of duration d with a uniformly distributed start, the unsa
 
 **Memory evidence.** Build 38 contained three visits to the world map after dungeon combat in one process. The last map samples had current RSS of 330, 339 and 279 MiB and managed heap sizes of 175, 256 and 155 MiB. The process maximum was 373 MiB. This shows that usage can drop. The sample durations were short and the battles differed. Compare the same save, route and observation points on a single build before drawing a retention conclusion.
 
+### Build 41 sampled input and memory
+
+The sessions starting at 11:03 and 15:52 UTC on 25 December each have a host and a managed log. Match `SceneFrame.to` to `FrameSubmit.sequence` **within the same session**. All 430 command records have one matching submission and equal capture and read contexts. Six confirmations have a second observation when the outer step returns from a dialogue (IDs 185, 207, 214 in the first session and 122, 484, 508 in the second). Use the first submitted frame for each (session, ID). Retain the later observation for transition costs. For example, 508 completed a dialogue first and then returned to the map with an autosave.
+
+For the first observations, estimate submission time as `copyMs + copyToCommitUs / 1000`. Use nearest-rank percentiles. This does not measure the time photons reach the player. Reports are sampled, favoring changes and long intervals.
+
+| Sample | Count | Capture to read, median / p95 (ms) | Capture to first submission, median / p95 (ms) | Maximum (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Separate presses | 393 | 7 / 28 | 24.6 / 47.6 | 279.6 |
+| Shop presses | 90 | 1 / 21 | 18.5 / 45.5 | 49.5 |
+| Dialogue presses | 166 | 9 / 25 | 24.5 / 40.6 | 48.6 |
+
+- 414 of the 424 distinct commands had an observed state change. The other ten lack an immediate tracked difference. The largest read delay for a fresh press was 33 ms. For the 31 held samples, the time **from read** to submission was at most 17.7 ms even when the input was 616 ms old.
+- Seven fresh presses exceeded 50 ms through submission. Five involved a menu or scene change (59.9–75.7 ms). The two longest were Back in the enclosing dungeon step after combat (IDs 706 and 893). Capture to read took 30 and 3 ms. Read to publication took 242 and 205 ms. The enclosing steps lasted 47.7 and 44.3 seconds including the fights. Neither sample identified the first changed state. Measure the experience window exit and scene restoration separately at stage 10.
+- In the second session, the first full ten-second dungeon samples before and after two battles show RSS of 307, 299 and 277 MiB, heap of 206, 153 and 83 MiB and cumulative collection counts of 46, 55 and 64. Peak RSS stayed at 312 MiB after the first of these fights. The map samples lasted only 1.0 and 2.5 seconds. A controlled same-save route on the device remains open.
+
 ## Build 42 mid-frame focus loss
 
 **Reproduction.** On 25 December 2026 at 11:05:38.226 UTC, iOS reported the app inactive during the second fight on build 41. The user had only backgrounded the game or locked the phone. At 11:05:38.287 UTC the error log recorded `InvalidOperationException: Combat transport cannot present a closed or inactive surface.` The session worker had exited. Taking focus away between the combat poll and presentation in [CheckSurfaceLoss](Ios/MobileInputChecks.cs) reproduced the same exception before the fix.
