@@ -62,7 +62,7 @@ internal sealed class CombatBurst
             if (frame)
             {
                 World.AdvanceLogicalVisual(time);
-                World.AdvanceGlobalUi(ui, raster, time, false);
+                World.CompleteLogicalStep(ui, raster, time, false);
                 ui.Schedule.CompleteLogicalRender(time);
                 Frames++;
             }

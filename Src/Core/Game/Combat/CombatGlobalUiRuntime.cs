@@ -1,5 +1,3 @@
-using Atria.Core.Game.Progression;
-using Atria.Core.Presentation.Exploration;
 using Atria.Core.Resources;
 
 namespace Atria.Core.Game.Combat;
@@ -16,7 +14,6 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
     private const int SlideIntervalMilliseconds = 30, SlidePixelsPerTick = 10;
     private const int NoticeLineCharacters = 80, HalfGlyphWidth = 4;
     private const uint NoticeHoldMilliseconds = 3_000;
-    private const int ManaRecoveryMilliseconds = 1_000;
     public CombatRenderSchedule Schedule { get; } = schedule;
     public int NoticePhase
     {
@@ -87,12 +84,12 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
         return true;
     }
 
-    /// <summary>Call after capturing HUD bars and the recovery recipient. New detail applies to the following world raster.</summary>
-    public int Advance(Func<byte, bool> query, uint sampledNow, int visualDetail, CombatActorState currentActor)
+    /// <summary>New detail applies to the following world raster.</summary>
+    public int Advance(Func<byte, bool> query, uint sampledNow, int visualDetail)
     {
         if ((uint)visualDetail > 3)
         {
-            throw new ArgumentException("Global combat UI requires actual detail and current actor image.");
+            throw new ArgumentOutOfRangeException(nameof(visualDetail));
         }
 
         SampledNow = sampledNow;
@@ -118,7 +115,6 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
         }
 
         AdvanceNotice();
-        RegenerateMagic(currentActor, sampledNow);
         return VisualDetail;
     }
 
@@ -156,31 +152,4 @@ public sealed class CombatGlobalUiRuntime(CombatRenderSchedule schedule, BattleM
             NoticePhase = Holding;
         }
     }
-
-    private static void RegenerateMagic(CombatActorState actor, uint now)
-    {
-        bool equipped = false;
-        for (int i = 0; i < actor.Equipment.Length; i++)
-        {
-            if (actor.Equipment[i] == ItemIds.ManaRing)
-            {
-                equipped = true;
-                break;
-            }
-        }
-
-        if (!equipped || actor.ManaRecoveryDeadline >= unchecked((int)now))
-        {
-            return;
-        }
-
-        int current = actor.Mana;
-        if (current < actor.MaximumMana)
-        {
-            actor.Mana = unchecked(current + 1);
-        }
-
-        actor.ManaRecoveryDeadline = unchecked((int)now + ManaRecoveryMilliseconds); //Refresh even when already full.
-    }
-
 }

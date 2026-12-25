@@ -16,6 +16,7 @@ public static class CombatExecutionHostTests
 {
     public static string Run(string root)
     {
+        CheckRecovery(root);
         Check(SwitchAndHit(root, false).SequenceEqual(SwitchAndHit(root, true)),
             "Deferred rendering must use the captured actors, bars and notice, even when live state changes.");
         var sparse = Replay(root, 0);
@@ -24,6 +25,75 @@ public static class CombatExecutionHostTests
 && sparse.RandomCalls == frequent.RandomCalls, "Extra presentations cannot alter the connected battle state, RNG or completed logical image.");
         Check(frequent.Presents > sparse.Presents, "Comparison actually exercised additional presentations.");
         return "Connected combat host: real actor/hit/UI pipeline, initial rank notice, held shortcut, pause clock, magic gate and presentation invariance passed.";
+    }
+
+    private static void CheckRecovery(string root)
+    {
+        using var trial = new CombatBurstComparison.Trial(root, 123);
+        var host = new CombatExecutionHost(root, trial.Entry, trial.Party, trial.Random, trial.Bindings,
+            trial.Input, () => -10000, trial, () => trial.Now, trial.Now);
+        ICombatSerialHost serial = host;
+        var scene = host.Execution.Runtime;
+        int leader = scene.Scene.PartyStartIndex;
+        var hero = scene.Actors[leader].State;
+        var other = scene.Actors[leader + 1].State;
+        var enemy = scene.Actors[0].State;
+        foreach (var actor in new[] { hero, other, enemy })
+        {
+            Array.Fill(actor.Equipment, -1);
+            actor.Mana = actor.ManaRecoveryDeadline = 0;
+            actor.MaximumMana = 10;
+        }
+        void Step(uint offset)
+        {
+            uint time = trial.Now + offset;
+            serial.AdvanceVisualState(time, false);
+            serial.ProcessFrameInput(time, host.Ui.Schedule);
+        }
+
+        hero.ControlRole = 1;
+        hero.Equipment[5] = ItemIds.ManaRing;
+        scene.TargetIndices[leader] = 0;
+        hero.TargetBarDeadline = (int)trial.Now + 3;
+        Step(1);
+        Check(hero.Mana == 0 && enemy.Mana == 0 && hero.ManaRecoveryDeadline == 0 && enemy.ManaRecoveryDeadline == 0,
+            "A visible target without a ring cannot borrow the leader's ring or reset either timer.");
+        enemy.Equipment[2] = ItemIds.ManaRing;
+        Step(2);
+        Check(hero.Mana == 0 && enemy.Mana == 1, "The visible opponent must use its own ring.");
+        enemy.Equipment[2] = -1;
+        hero.Mana = hero.MaximumMana;
+        Step(3);
+        int deadline = (int)trial.Now + 1003;
+        Check(hero.ManaRecoveryDeadline == deadline, "The leader's full ring refreshes on target expiry.");
+        hero.Mana--;
+        Step(4);
+        Step(1003);
+        Check(hero.Mana == 9 && hero.ManaRecoveryDeadline == deadline, "Spending after a full tick cannot bypass the deadline.");
+        Step(1004);
+        Check(hero.Mana == 10 && hero.ManaRecoveryDeadline == deadline + 1001, "Strict deadline or slot six lost.");
+        hero.ControlRole = 0;
+        other.ControlRole = 1;
+        other.Equipment[0] = ItemIds.ManaRing;
+        scene.TargetIndices[leader + 1] = -1;
+        Step(1005);
+        Check(other.Mana == 1 && host.Execution.RenderedSerial == 0, "A new leader needs its own timer without drawing.");
+        other.Equipment[0] = -1;
+        Step(2006);
+        Check(other.Mana == 1 && other.ManaRecoveryDeadline == (int)trial.Now + 2005, "An unequipped ring reset an expired timer.");
+
+        hero.Health = 80;
+        hero.DisplayedHealth = 101;
+        hero.RecoverableHealth = 2;
+        hero.HealthRecoveryDeadline = 50;
+        hero.HealthRecoveryInterval = 30;
+        CombatActorMaintenance.RegenerateAndUpdateDisplay(hero, 50);
+        Check(hero.Health == 80 && hero.DisplayedHealth == 91 && hero.RecoverableHealth == 2, "Early recovery or missed display step.");
+        CombatActorMaintenance.RegenerateAndUpdateDisplay(hero, 51);
+        Check(hero.Health == 81 && hero.DisplayedHealth == 90 && hero.RecoverableHealth == 1 && hero.HealthRecoveryDeadline == 81,
+            "Recover one before choosing the one-point display step at a gap of ten.");
+        CombatActorMaintenance.RegenerateAndUpdateDisplay(hero, 51);
+        Check(hero.Health == 81 && hero.DisplayedHealth == 89 && hero.RecoverableHealth == 1, "Same-time display repeated healing.");
     }
 
     /// <summary>End selection immunity on the exact step of a hit. The target bar redirects ring recovery.</summary>

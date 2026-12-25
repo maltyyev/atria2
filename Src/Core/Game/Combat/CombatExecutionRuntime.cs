@@ -175,15 +175,17 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
         CachedFrame.Span.CopyTo(destination);
     }
 
-    /// <summary>Capture the overlay after input. MP and detail changes affect the next world snapshot.</summary>
-    public void AdvanceGlobalUi(CombatGlobalUiRuntime ui, CombatGlobalUiRaster raster, uint sampledMilliseconds, bool paused)
+    /// <summary>Complete input and ring recovery after the snapshot. New MP and detail appear on the next step.</summary>
+    public void CompleteLogicalStep(CombatGlobalUiRuntime ui, CombatGlobalUiRaster raster, uint sampledMilliseconds, bool paused)
     {
         if (!HasCachedFrame)
         {
             throw new InvalidOperationException("Global combat UI requires the preceding world/HUD frame.");
         }
 
-        VisualDetail = ui.Advance(query, sampledMilliseconds, VisualDetail, Runtime.Actors[hud.CurrentActorIndex].State);
+        var recipient = Runtime.ActorSlots[hud.CurrentActorIndex].State;
+        VisualDetail = ui.Advance(query, sampledMilliseconds, VisualDetail);
+        CombatActorMaintenance.RestoreRingMana(recipient, sampledMilliseconds);
         uiFrame = ui.Capture(Controller.AutomationEnabled, paused);
         overlay = raster;
         RenderedSerial = 0;

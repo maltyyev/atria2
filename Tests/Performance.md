@@ -1249,6 +1249,21 @@ The reference was the Windows working tree at 5d19670 with the existing local ba
 - After warmup, 4,096 misses over 26 actor slots allocated 131,072 bytes through the read-only collection enumerator and zero through the existing slot span. The production call and test use the same view. This measurement excludes setup and effects on contact.
 - Six paired Windows Release runs of `--combat-cost` alternated old/new order. Each ran 600 warmup steps and 3,001 measured steps. Game-thread allocations went from 35,004,872 to 34,952,840 bytes each time (52,032 fewer, about 0.15%). Median elapsed time was 1,199.6 vs 1,192.0 ms. Median process CPU time was 1,625.0 vs 1,570.3 ms, with overlapping ranges of 1,234–1,766 and 1,422–2,047 ms. All runs produced the same image and 4,335 random draws. This establishes a small allocation saving. CPU and iPhone energy gains are unproven.
 
+## Stage 6 recovery and settings
+
+The [host test](Core/Combat/CombatExecutionHostTests.cs) first ran against the old mana rule and then against [actor maintenance](../Src/Core/Game/Combat/CombatActorMaintenance.cs). The recipient still comes from the logical bar snapshot before input. While the target bar is visible, only the target's own ring qualifies. At bar expiry the hero qualifies again. Recovery still follows input and appears on the next snapshot. A full bar spends the tick, an absent ring leaves the deadline alone and equality does not trigger another tick. The test switches leaders without drawing.
+
+For health, a call at the exact deadline of 50 ms kept 80 HP and two points in reserve. At 51 ms it restored one HP and spent one point. Another call at 51 ms did not heal again. The displayed value fell from 101 to 91, 90 and 89. This records the old step sizes. It does not establish smoothness on a physical display.
+
+The [settings test](Core/Combat/CombatGlobalUiTests.cs) drew a visible notice 200 more times after the first draw. Thread allocations on Windows Release fell from 168,000 bytes to zero. The raster holds one string per battle, keyed by localization catalog, detail and period. Changing each key changed the pixels. Returning to the original values restored identical pixels. This saving applies only while the settings notice is visible.
+
+All four recorded battles and ten display comparisons repeated the same results as the stage 5 reference, including state, pixels, sound counts and random draws. This held in both comparisons:
+
+- The working tree retained the existing local balance and target-counter edits on both sides.
+- An isolated build of 5d19670 and an isolated build with only the committed combat changes excluded those edits. All 14 rows matched each other. All four recorded battles also matched [the checked-in reference](Core/Combat/Build33B.expected.txt) exactly, including the three pixel hashes that differ in the working tree.
+
+Windows Release tests and architecture checks passed. The Xbox NativeAOT self-test ran on Windows. The iOS ARM64 object compiled and the managed mobile tests passed on Windows with diagnostics enabled. No new package was deployed or measured on a device.
+
 ## PC scene clocks and scheduling
 
 The [stage 3 clock](../Src/Core/Runtime/Timing/ModalFrameGate.cs) keeps foreground time running in pause menus. It subtracts suspended intervals once, including when a pause spans the whole suspension. Device timestamps retain their own origin. The [scene scheduler](../Src/Core/Runtime/Timing/SceneScheduler.cs) runs on the simulation thread. A scene owns its slots. Invalidate a slot before reusing it and rebuild pending deadlines from retained state on load. Each entry contains values only. Relative 32-bit deadlines must fall within half the counter range of the current time.

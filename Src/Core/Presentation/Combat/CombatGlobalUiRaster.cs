@@ -19,6 +19,9 @@ public sealed class CombatGlobalUiRaster(CombatGlobalUiAssets assets)
     private static readonly (int X, int Y) AutomationPosition = (10, 50);
     private static readonly (int X, int Y) PausePosition = (120, 200);
     private static readonly (int X, int Y) SettingsPosition = (250, 50);
+    private (LocalizationCatalog? Catalog, int Detail, int Period) settingsKey;
+    private string settingsText = string.Empty;
+
     internal void Draw(in CombatUiFrame ui, Span<ushort> target)
     {
         if (target.Length != LogicalScreen.PixelCount)
@@ -46,10 +49,15 @@ public sealed class CombatGlobalUiRaster(CombatGlobalUiAssets assets)
 
         if (ui.SettingsNoticeVisible)
         {
-            string text = FormatSettings(ui.VisualDetail, ui.Period);
+            var key = (GameText.Current, ui.VisualDetail, ui.Period);
+            if (settingsKey != key)
+            {
+                settingsText = FormatSettings(ui.VisualDetail, ui.Period);
+                settingsKey = key;
+            }
             //The native order/offset is intentionally unusual: dark at250,50 then yellow at251,51.
-            Text(text, SettingsPosition.X, SettingsPosition.Y, SettingsShadowColor, target);
-            Text(text, SettingsPosition.X + ShadowOffset, SettingsPosition.Y + ShadowOffset, HighlightColor, target);
+            Text(settingsText, SettingsPosition.X, SettingsPosition.Y, SettingsShadowColor, target);
+            Text(settingsText, SettingsPosition.X + ShadowOffset, SettingsPosition.Y + ShadowOffset, HighlightColor, target);
         }
     }
 

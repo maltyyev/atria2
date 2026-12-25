@@ -309,7 +309,7 @@ public sealed class CombatExecutionHost : ICombatSerialHost
             throw new InvalidOperationException("Battle must share one render schedule.");
         }
 
-        Execution.AdvanceGlobalUi(Ui, uiRaster, now, Coordinator.NativePause);
+        Execution.CompleteLogicalStep(Ui, uiRaster, now, Coordinator.NativePause);
         presentation.CompleteFrameInput();
     }
 

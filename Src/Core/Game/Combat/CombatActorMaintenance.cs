@@ -1,5 +1,4 @@
-using System.Buffers.Binary;
-using Atria.Core.Presentation.Sprites;
+using Atria.Core.Resources;
 using Atria.Core.Resources.Codecs;
 
 namespace Atria.Core.Game.Combat;
@@ -7,6 +6,18 @@ namespace Atria.Core.Game.Combat;
 /// <summary>Small recovered per-actor stages; caller owns native actor visitation/order.</summary>
 public static class CombatActorMaintenance
 {
+    /// <summary>Resolve the selected actor's ring after the step has captured the visible bars.</summary>
+    internal static void RestoreRingMana(CombatActorState actor, uint milliseconds)
+    {
+        int now = unchecked((int)milliseconds);
+        if (actor.ManaRecoveryDeadline >= now || !actor.Equipment.AsSpan().Contains(ItemIds.ManaRing))
+            return;
+
+        if (actor.Mana < actor.MaximumMana) actor.Mana++;
+        // Even a full bar spends this tick. Spending mana later cannot revive it.
+        actor.ManaRecoveryDeadline = unchecked(now + 1_000);
+    }
+
     public static void RegenerateAndUpdateDisplay(CombatActorState actor, uint milliseconds)
     {
         unchecked
