@@ -119,13 +119,6 @@ public sealed partial class GameSession
         {
             RunLegacyCombatDiagnostic(combat, transport);
         }
-        catch (InvalidOperationException error) when (!host.Focused || window.Closed)
-        {
-            // iOS can deactivate the surface between the input poll and the frame submission.
-            benchmarkCancelled = true;
-            Console.WriteLine($"Benchmark surface lost during combat. {error.Message}");
-            throw new OperationCanceledException("Benchmark surface lost.", error);
-        }
         finally
         {
             if (limiter is not null) limiter.WaitBudgetMilliseconds = null;

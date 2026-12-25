@@ -61,15 +61,17 @@ public sealed class NativeCombatPresentationHost : ICombatPresentationHost, IDis
 
     public void PumpEventsAndMusic()
     {
-        frames.Pump();
-#if ATRIA_FRAME_STATS
-        if (Timings?.Sampling == true) Timings.WindowPolled();
-#endif
-        ensureFocusedLifecycle();
-        if (Closed || !Focused)
+        // Focus can change on the UI thread even as the pause handler returns.
+        do
         {
-            throw new InvalidOperationException("Combat focus lifecycle returned without an active window.");
+            frames.Pump();
+#if ATRIA_FRAME_STATS
+            if (Timings?.Sampling == true) Timings.WindowPolled();
+#endif
+            ensureFocusedLifecycle();
+            if (Closed) throw new OperationCanceledException("Game window closed during combat.");
         }
+        while (!Focused);
 
 #if ATRIA_FRAME_STATS
         if (Timings?.Sampling == true) Timings.ControlsPolled();
@@ -96,14 +98,9 @@ public sealed class NativeCombatPresentationHost : ICombatPresentationHost, IDis
 
     public void Present(ReadOnlySpan<ushort> completedPixels)
     {
-        if (Closed || !Focused)
-        {
-            throw new InvalidOperationException("Combat transport cannot present a closed or inactive surface.");
-        }
-
         if (completedPixels.Length != 640 * 480)
         {
-            throw new ArgumentException("Combat framebuffer must be640x480.");
+            throw new ArgumentException("Combat framebuffer must be 640x480.", nameof(completedPixels));
         }
 
         completedPixels.CopyTo(frames.FrameBuffer);

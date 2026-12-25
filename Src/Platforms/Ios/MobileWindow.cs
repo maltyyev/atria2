@@ -31,11 +31,10 @@ public sealed class MobileWindow : IGameWindow, IGamepadChanges, IButtonEvents, 
     private InputActivity lastInputActivity;
     private long inputSequence;
     private volatile bool focused = true;
-    private volatile bool requestedFocus = true;
-    private int focusReset;
+    private bool requestedFocus = true;
+    private bool focusReset;
     private volatile bool closed;
     private bool inputSignalled;
-    private bool wasFocused = true;
     private (int Width, int Height) size = (1280, 720);
 
     public bool Closed => closed;
@@ -137,7 +136,7 @@ public sealed class MobileWindow : IGameWindow, IGamepadChanges, IButtonEvents, 
             if (!active)
             {
                 focused = false;
-                Interlocked.Exchange(ref focusReset, 1);
+                focusReset = true;
                 foreach (var changes in padChanges) changes.Reset();
                 touchChanges.Clear();
                 uiCommands.Clear();
@@ -240,14 +239,20 @@ public sealed class MobileWindow : IGameWindow, IGamepadChanges, IButtonEvents, 
         Buttons.Clear();
         Array.Clear(scans.Pressed);
         Array.Clear(MousePressed);
-        bool lostFocus = Interlocked.Exchange(ref focusReset, 0) != 0;
-        focused = requestedFocus && !lostFocus;
-        if (wasFocused != focused || lostFocus)
+        // Only restore on the game thread, serialized with SetSurface. A brief loss lasts one pump.
+        if (!focused)
         {
-            scans.Reset(InputClockMilliseconds);
-            LeftButton = false;
-            MouseX = MouseY = -1;
-            wasFocused = focused;
+            lock (sync)
+            {
+                if (focusReset || requestedFocus)
+                {
+                    scans.Reset(InputClockMilliseconds);
+                    LeftButton = false;
+                    MouseX = MouseY = -1;
+                }
+                focused = requestedFocus && !focusReset;
+                focusReset = false;
+            }
         }
         while (pointer.TryDequeue(out var position))
         {

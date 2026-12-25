@@ -1,14 +1,70 @@
 using Atria.Core.Contracts.Host;
 using Atria.Core.Contracts.Input;
+using Atria.Core.Game.Combat;
+using Atria.Core.Game.Dialogue;
 using Atria.Core.Persistence.Controls;
 using Atria.Core.Resources;
 using Atria.Core.Runtime.Input;
+using Atria.Core.Runtime.Timing;
 using Atria.Platforms.Ios;
 
 namespace Tests.Ios;
 
 public static class MobileInputChecks
 {
+    public static void CheckSurfaceLoss()
+    {
+        var window = new MobileWindow();
+        using var presenter = new MobilePresenter { WaitBudgetMilliseconds = () => 0 };
+        var frames = new NativeDialogueFrameHost(window, presenter, ControlBindings.Parse(new byte[64]),
+            new ScanCodeEdges(), new ModalFrameGate(new MonotonicModalClock(), 0),
+            (_, _) => { }, _ => { }, _ => false, [], () => 0);
+        int music = 0, checks = 0;
+        using var combat = new NativeCombatPresentationHost(window, frames, 1, () => music++, () =>
+        {
+            // A quick suspend/resume can land just as the focus check completes.
+            if (++checks == 2)
+            {
+                window.SetSurface(640, 480, false);
+                window.SetSurface(640, 480, true);
+            }
+            Check(checks < 6, "Focus retry did not pump the pending resume.");
+        });
+        var pixels = new ushort[640 * 480];
+        var copy = new uint[pixels.Length];
+        combat.PumpEventsAndMusic();
+        combat.Present(pixels);
+        int first = presenter.CopyFrame(copy, out _, out _);
+        Check(first > 0, "Missing initial combat image.");
+
+        // Build 41 failed here when iOS suspended a fight between simulation and presentation.
+        window.SetSurface(640, 480, false);
+        combat.Present(pixels);
+        int custom = 0;
+        frames.PresentCustomFrame = () => { custom++; return true; };
+        frames.Present();
+        Check(custom == 0 && presenter.CopyFrame(copy, out _, out _) == first, "Published an inactive frame.");
+        window.SetSurface(640, 480, true);
+        Check(!combat.RefreshFrozenInput().Ready && combat.RefreshFrozenInput().Ready, "Lost the focus boundary.");
+        combat.PumpEventsAndMusic();
+        Check(window.Focused && music == 2, "Combat advanced while inactive or duplicated a music update.");
+
+        frames.PresentCustomFrame = () => { window.SetSurface(0, 0, true); return false; };
+        frames.Present();
+        Check(presenter.CopyFrame(copy, out _, out _) == first, "Published a minimized frame.");
+        frames.PresentCustomFrame = null;
+        window.SetSurface(640, 480, true);
+        pixels[0] = ushort.MaxValue;
+        combat.Present(pixels);
+        Check(presenter.CopyFrame(copy, out _, out _) == first + 1 && copy[0] != copy[1], "No fresh image after resume.");
+        window.RequestClose();
+        frames.Present();
+        Check(presenter.CopyFrame(copy, out _, out _) == first + 1, "Published a closed frame.");
+        try { combat.PumpEventsAndMusic(); }
+        catch (OperationCanceledException) when (window.Closed) { return; }
+        throw new InvalidOperationException("Closing combat did not cancel the session.");
+    }
+
     /// <summary>Drive the real menu without a display callback and check the first changed raster in both directions.</summary>
     public static void CheckMenuFrames(MobileWindow window, MobilePresenter frames, uint[] pixels, int sequence)
     {

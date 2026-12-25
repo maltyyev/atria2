@@ -27,9 +27,6 @@ public sealed partial class GameSession
 #endif
         if (blockingControls || state.Mode is not (GameMode.MainMenu or GameMode.QuitConfirmation))
             return false;
-        var size = window.ClientSize;
-        if (size.Width <= 0 || size.Height <= 0)
-            return true;
         mainMenuView ??= new(hostServices.InterfaceRoot, window is IMobileUiChannel);
         if (inputHintsDirty)
         {
@@ -43,9 +40,7 @@ public sealed partial class GameSession
         var frame = mainMenuView.Render(menu.Selection, saveDisabled, menu.Confirmation,
             quitting ? quit.Selection == 1 : menu.YesSelected, quitting, profile, CurrentMainMenuPolicy);
         inputHintsDirty = false;
-        presenter.Resize(size.Width, size.Height);
-        presenter.SetFrameSize(MainMenuLayout.Width, MainMenuLayout.Height);
-        presenter.PresentCached(frame, mainMenuView.FrameToken);
+        host.PresentFrame(frame, MainMenuLayout.Width, MainMenuLayout.Height, mainMenuView.FrameToken);
         return true;
     }
 }

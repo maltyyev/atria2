@@ -59,13 +59,7 @@ public sealed partial class GameSession
 
     private bool PresentArtwork(ReadOnlySpan<uint> pixels, int width, int height)
     {
-        var size = window.ClientSize;
-        if (size.Width > 0 && size.Height > 0)
-        {
-            presenter.Resize(size.Width, size.Height);
-            presenter.SetFrameSize(width, height);
-            presenter.Present(pixels);
-        }
+        host.PresentFrame(pixels, width, height);
         return true;
     }
 

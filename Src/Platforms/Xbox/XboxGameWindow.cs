@@ -12,9 +12,9 @@ public sealed class XboxGameWindow : IGameWindow
     private readonly object sync = new();
     private int width = 1280, height = 720;
     private volatile bool focused = true;
-    private volatile bool requestedFocus = true;
+    private bool requestedFocus = true;
     // Keeps a brief focus loss observable to Core when suspend and resume beat the next pump.
-    private int focusReset;
+    private bool focusReset;
     private volatile bool closed;
 
     public bool Closed => closed;
@@ -45,21 +45,27 @@ public sealed class XboxGameWindow : IGameWindow
     /// <summary>Records requested focus and preserves each loss through one Core pump.</summary>
     public void SetFocused(bool value)
     {
-        if (requestedFocus == value)
-            return;
-        requestedFocus = value;
-        if (!value)
+        lock (sync)
         {
-            focused = false;
-            Interlocked.Exchange(ref focusReset, 1);
+            if (requestedFocus == value) return;
+            requestedFocus = value;
+            if (!value)
+            {
+                focused = false;
+                focusReset = true;
+            }
         }
     }
 
     /// <summary>Publishes requested focus after exposing any pending focus loss.</summary>
     public void Pump()
     {
-        bool lostFocus = Interlocked.Exchange(ref focusReset, 0) != 0;
-        focused = requestedFocus && !lostFocus;
+        if (focused) return;
+        lock (sync)
+        {
+            focused = requestedFocus && !focusReset;
+            focusReset = false;
+        }
     }
     public bool TryDequeueScanInput(out TimestampedScanInput input) { input = default; return false; }
     public string TakeTextInput() => string.Empty;

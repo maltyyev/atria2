@@ -233,6 +233,7 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
 
     public void Present()
     {
+        if (Closed || !Focused) return;
         if (PresentCustomFrame?.Invoke() == true)
             return;
         var completed = WithOverlay();
@@ -241,15 +242,18 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
             presentation[i] = SpriteRaster.ToBgra32(completed[i]);
         }
 
-        (int width, int height) = window.ClientSize;
-        if (width <= 0 || height <= 0)
-        {
-            throw new InvalidOperationException("Cannot present a minimized modal surface.");
-        }
+        PresentFrame(presentation, 640, 480);
+    }
 
-        presenter.Resize(width, height);
-        presenter.SetFrameSize(640, 480);
-        presenter.Present(presentation);
+    // A suspend or minimize during composition only invalidates this presentation.
+    internal void PresentFrame(ReadOnlySpan<uint> pixels, int width, int height, object? token = null)
+    {
+        var size = window.ClientSize;
+        if (Closed || !window.Focused || size.Width <= 0 || size.Height <= 0) return;
+        presenter.Resize(size.Width, size.Height);
+        presenter.SetFrameSize(width, height);
+        if (token is null) presenter.Present(pixels);
+        else presenter.PresentCached(pixels, token);
     }
 }
 

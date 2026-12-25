@@ -33,6 +33,7 @@ if (args.Length == 1 && args[0] == "--mobile-handoff")
 }
 
 MobileInputChecks.CheckCapturedEdges();
+MobileInputChecks.CheckSurfaceLoss();
 #if ATRIA_FRAME_STATS
 MobileInputChecks.CheckFrameCorrelation();
 #endif
