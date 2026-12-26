@@ -1,6 +1,6 @@
 # Performance checks
 
-[Current plan](OptimizationPlan.md) · [Stage 7 transfer](#stage-7-b-transfer-probe) · [Stage 6 profile](#stage-6-whole-game-profile) · [Profiling protocol](Profiling.md) · [Rendering experiments](RenderingPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
+[Current plan](OptimizationPlan.md) · [Stage 7 results](#build-43-iphone-transfer-results) · [Transfer design](#stage-7-b-transfer-probe) · [Stage 6 profile](#stage-6-whole-game-profile) · [Profiling protocol](Profiling.md) · [Rendering experiments](RenderingPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
 
 This is a chronological measurement log. Read each result with its build, scenario, units and instrumentation. The [acceptance criteria](OptimizationPlan.md#как-принимаем-изменения) describe future checks. A measured frame submission, a simulation step and an iteration of the old outer loop count different work.
 
@@ -1499,3 +1499,37 @@ The test superseded 1,643 unclaimed rasters. Live runs have different clock samp
 ### Build 43 phone protocol
 
 Three 75 s pairs in a single foreground session, sound on, order control/test, test/control, control/test. Keep thermal state, version, interruptions, frame and audio tails, ordinary input and per-round simulation timing visible. Compare process CPU normalized by covered time within each pair, plus the median and range of paired relative changes. Use whole runs as samples. Do not pool per-window percentiles. Check actual play separately before accepting the change. Keep raster suppression separate and keep the original path if savings do not exceed variation or responsiveness degrades.
+
+### Build 43 iPhone transfer results
+
+26 December 2026, iOS 27.3, AtriaProbe 43, revision `5cae8dc` with the [local HUD and balance changes](#stage-5-attack-and-projectile-order) used for the package. Raw files remain local under `artifacts/stage/ios-43/DeviceLogs/20261226T142410767248Z`. Session start 14:13:05 UTC. Host SHA-256 prefix `94cf432235`, managed `e8d1b78178`. The error log `cbefd06627` is byte-identical to the file archived with build 41. It does not establish a recurrence on 43.
+
+**Selection.** Split the managed log at each EBAT916 seed 123 start. Require completion, one 75 s round and a 12,500 µs B cadence. Determine control (C) from `CombatTransfer onDemand=False` and all BGRA publications, test (T) from `onDemand=True` and all RGB565. The actual sequence was C T T **A cancelled at 619 ms** C C T. Exclude the cancelled A (`frameLocked=False`, 25,000 µs). Match each host benchmark window by the two `FramePeak` sequence numbers inside the corresponding managed first/last range. All 48 windows matched exactly once, eight per round, 449.388 s covered of 450.037 s. Each window starts a new interval baseline. Raw Metal counts therefore need not equal acquisitions. No missing drawable reported.
+
+| # | B | First–last | Covered ms | CPU ms | CPU % of one core | CPU ms/new | Steps/s | New/s | Metal / new | p50 / p95 / p99 ms | Worst ms | RSS MiB | Alloc MiB / GC |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| 1 | C | 3–6001 | 74888 | 31794 | 42.455 | 7.078 | 79.977 | 59.983 | 4493 / 4492 | 16.649 / 16.984 / 17.424 | 35.410 | 302.6 | 37.53 / 5 |
+| 2 | T | 6003–12005 | 74910 | 26847 | 35.839 | 5.971 | 80.030 | 60.019 | 4496 / 4496 | 16.640 / 16.815 / 16.919 | 32.891 | 270.5 | 36.18 / 5 |
+| 3 | T | 12007–18005 | 74892 | 26941 | 35.973 | 5.995 | 79.975 | 60.006 | 4494 / 4494 | 16.640 / 16.818 / 16.912 | 47.498 | 312.6 | 45.74 / 7 |
+| 4 | C | 18093–24093 | 74892 | 31304 | 41.799 | 6.964 | 80.011 | 60.020 | 4495 / 4495 | 16.645 / 16.984 / 17.423 | 49.606 | 314.8 | 37.38 / 6 |
+| 5 | C | 24136–30132 | 74899 | 30808 | 41.133 | 6.857 | 79.959 | 59.987 | 4494 / 4493 | 16.642 / 16.954 / 17.335 | 49.467 | 317.7 | 40.86 / 6 |
+| 6 | T | 30134–36131 | 74907 | 27454 | 36.651 | 6.112 | 79.968 | 59.968 | 4492 / 4492 | 16.640 / 16.830 / 17.163 | 49.906 | 319.8 | 40.95 / 7 |
+
+CPU = 100 × sum(cpuMs) / sum(ms). New/s uses host coverage. Steps/s uses benchmark active duration. Percentiles are medians of the eight window percentiles in a run. A pooled percentile cannot be recovered. RSS is the largest sampled resident value in those windows, allocation is managed game-thread bytes, GC is the reported collection delta. No evidence of a memory improvement. Live workloads differ (5,587–8,162 random calls). Only [fixed recordings](#build-43-pc-checks) test exact step equivalence.
+
+**Pairs.** Relative CPU reductions 1→2 **15.58%**, 4→3 **13.94%**, 5→6 **10.90%**. Median 13.94%, range 10.90–15.58%. Each run has one vote. Median process load went from 41.80% to 35.97% of a core, about 5.83 percentage points. Restricting to the six interior windows of each run gives 16.10%, 14.07% and 11.10%. Treat pair one as supporting evidence only. Power switched from charging to unplugged about 60 s into run 1, brightness changed from 25% to 60% by run 2. Runs 2–6 were unplugged at 60%. All benchmark windows had thermal state 0, Low Power Mode off and volume 30%. Inactivity at 14:17:52 UTC and 14:19:27–14:19:44 UTC (audio interruption) fell between full rounds. No interruption in a retained round. Restricting to the two pairs at unchanged power and brightness retains the direction and magnitude. No battery-life estimate.
+
+| # | Steps = rasters = publications | Polls / copies / superseded | Mean / max age ms | Present µs/step | Copy µs/callback | Late dispatch / late step per min | Rebases (per min) | Shift total / max ms | Active − scheduled − shift, ms |
+| --- | ---: | --- | --- | ---: | ---: | --- | --- | --- | --- |
+| 1 | 5999 | 4508 / 4500 / 1498 | 6.11 / 15 | 2863.5 | 278.5 | 4798.7 / 4601.9 | 1 (0.8) | 31 / 31 | 75008 − 74975 − 31 = 2 |
+| 2 | 6003 | 4508 / 4503 / 1499 | 6.26 / 16 | 236.7 | 2737.9 | 4800.6 / 4586.3 | 0 (0) | 0 / 0 | 75028 − 75025 = 3 |
+| 3 | 5999 | 4508 / 4501 / 1497 | 6.31 / 16 | 231.4 | 2739.0 | 4798.4 / 4606.4 | 1 (0.8) | 35 / 35 | 75013 − 74975 − 35 = 3 |
+| 4 | 6001 | 4508 / 4502 / 1498 | 6.18 / 16 | 2817.1 | 267.8 | 4800.8 / 4603.2 | 0 (0) | 0 / 0 | 75000 − 75000 = 0 |
+| 5 | 5997 | 4507 / 4500 / 1496 | 6.18 / 16 | 2754.6 | 287.4 | 4797.5 / 4583.1 | 2 (1.6) | 51 / 26 | 75002 − 74950 − 51 = 1 |
+| 6 | 5998 | 4508 / 4500 / 1497 | 6.28 / 23 | 238.7 | 2755.1 | 4796.5 / 4599.8 | 2 (1.6) | 66 / 40 | 75030 − 74962 − 66 = 2 |
+
+**Work and pacing.** One publication remained pending at each boundary. In T, 4,493 unread versions were replaced and 13,504 out of 18,000 were expanded within scope. All 17,997 C versions were expanded. The producer median fell from 2.817 to 0.237 ms/step. Reader copy time increased from 0.278 to 2.739 ms/callback. These are overlapping elapsed times on different paths. Do not add them as CPU. Positive dispatch delay includes sub-millisecond wake jitter. Both variants rebased three times, totalling 82 ms (C) vs 101 ms (T) over about 225 s each. Dispatch and later simulation sample clocks are distinct. A sub-25 ms dispatch peak can coexist with a later rebase.
+
+**Outliers.** Zero new-frame intervals above 50 ms in measured windows (0/min). Maximum window p99 was 17.786 ms C and 18.048 ms T. No completion interval above 50 ms among 616 C and 501 T HP-loss observations. One 52 ms producer interval without HP loss in run 6. The longest acquisition and display gaps there shared sequences 33707→33709, 49.906 ms on the host across three callbacks, copy 3.013 ms total. The producer maximum has no sequence tag. Do not assume identical events. The 52 ms interval was not flagged for audio above 10 ms, draw above 25 ms or a collection.
+
+**Decision.** Retain T for the next check with real player input, especially latency while the display thread expands the image. Three rounds each suffice to select this candidate. Only two pairs had matched power and brightness. Keep A as default and C available. Before promotion, check walking, running, attack, magic, switching, pause and rewards under actual control. The automated benchmark cannot establish input latency, subjective audio quality, ordinary battery savings or equivalence of all live battles. Keep any raster suppression experiment separate.
