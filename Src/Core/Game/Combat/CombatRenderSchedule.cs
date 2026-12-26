@@ -23,6 +23,14 @@ public sealed class CombatRenderSchedule
     // Session-only experiment. Keep the user's saved combat speed intact.
     internal bool Diagnostic80Hz { get; set; }
     private bool longInterval;
+    private int dispatches, lateDispatches, lateSteps, stepsRecorded;
+    private uint firstDue, lastSample;
+    private long scheduledMs;
+    internal int RebaseCount { get; private set; }
+    internal long ShiftMs { get; private set; }
+    internal int MaxShiftMs { get; private set; }
+    internal long ActiveMs => unchecked(lastSample - firstDue);
+    internal long ScheduledMs => scheduledMs;
 
     /// <summary>Arm one B opportunity on its dedicated queue. Early signals leave it pending.</summary>
     internal bool TryBeginStep(SceneScheduler steps, long nowUs)
@@ -30,7 +38,15 @@ public sealed class CombatRenderSchedule
         if (steps.Count == 0)
             steps.Schedule(steps.Owner(0), SceneScheduler.ResolveMilliseconds(nowUs, Deadline),
                 StepPhase.Actors, ScheduledAction.Simulate);
-        return steps.TryTake(nowUs, out _);
+        if (!steps.TryTake(nowUs, out var taken)) return false;
+        dispatches++;
+        if (nowUs > taken.DueUs) lateDispatches++;
+        return true;
+    }
+
+    internal void ReportClock(long maxLatenessUs)
+    {
+        Console.WriteLine($"CombatClock maxLatenessUs={maxLatenessUs} dispatches={dispatches} lateDispatches={lateDispatches} steps={stepsRecorded} lateSteps={lateSteps} rebases={RebaseCount} shiftMs={ShiftMs} maxShiftMs={MaxShiftMs} activeMs={ActiveMs} scheduledMs={ScheduledMs} residualMs={ActiveMs - ScheduledMs - ShiftMs}.");
     }
 #endif
 
@@ -62,8 +78,22 @@ public sealed class CombatRenderSchedule
             // Two ticks span 25 ms. Anchor to the schedule so a late wake doesn't delay every later tick.
             int late = unchecked((int)(sampledNow - Deadline));
             if (late < 0) return; // A paused redraw reuses the last sample.
-            if (late >= 25) Deadline = sampledNow; // Discard a long stall instead of replaying a backlog.
-            Deadline = unchecked(Deadline + (longInterval ? 13u : 12u));
+            if (stepsRecorded++ == 0) firstDue = Deadline;
+            else scheduledMs += longInterval ? 12 : 13; // Interval preceding this sample.
+            lastSample = sampledNow;
+            if (late > 0) lateSteps++;
+            uint interval = longInterval ? 13u : 12u;
+            uint next = unchecked(Deadline + interval);
+            if (late >= 25)
+            {
+                uint rebased = unchecked(sampledNow + interval);
+                int shift = unchecked((int)(rebased - next));
+                RebaseCount++;
+                ShiftMs += shift;
+                MaxShiftMs = Math.Max(MaxShiftMs, shift);
+                next = rebased;
+            }
+            Deadline = next;
             longInterval = !longInterval;
             return;
         }

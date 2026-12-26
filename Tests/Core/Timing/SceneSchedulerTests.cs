@@ -178,6 +178,14 @@ internal static class SceneSchedulerTests
                 Check(!schedule.TryBeginStep(queue, us) && queue.Count == 1, "Repeated input consumed the next step.");
             }
             Check(schedule.Deadline == unchecked(start + 112), "B late-wake rebasing changed.");
+            Check(schedule.RebaseCount == 1 && schedule.ShiftMs == 25 && schedule.MaxShiftMs == 25
+                && schedule.ActiveMs == 100 && schedule.ScheduledMs == 75,
+                "A recovered delay, wrap or partial final step changed measured clock debt.");
+            schedule.CompleteLogicalRender(unchecked(start + 100));
+            Check(schedule.ScheduledMs == 75, "Frozen presentation counted a new step.");
+            schedule.CompleteLogicalRender(unchecked(start + 152));
+            Check(schedule.ShiftMs == 65 && schedule.RebaseCount == 2 && schedule.MaxShiftMs == 40
+                && schedule.ActiveMs == schedule.ScheduledMs + schedule.ShiftMs, "Lost a second deadline shift.");
         }
     }
 #endif

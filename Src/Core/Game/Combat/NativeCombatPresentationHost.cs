@@ -104,6 +104,6 @@ public sealed class NativeCombatPresentationHost : ICombatPresentationHost, IDis
         }
 
         completedPixels.CopyTo(frames.FrameBuffer);
-        frames.Present();
+        frames.PresentCore(combat: true);
     }
 }

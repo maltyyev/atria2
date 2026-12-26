@@ -20,6 +20,13 @@ public interface ISceneStepObserver
 {
     void ObserveStep(SceneStepTiming timing);
 }
+
+/// <summary>Optional B experiment. A successful handoff owns a copy, never the game buffer.</summary>
+public interface ICombatFrameTransfer
+{
+    void BeginCombatTransfer(bool onDemand);
+    bool TryPublishCombat565(ReadOnlySpan<ushort> pixels);
+}
 #endif
 
 /// <summary>Lets a scene limit a blocking presenter to the time left before its next update.</summary>

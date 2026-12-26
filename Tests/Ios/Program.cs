@@ -36,6 +36,8 @@ MobileInputChecks.CheckCapturedEdges();
 MobileInputChecks.CheckSurfaceLoss();
 #if ATRIA_FRAME_STATS
 MobileInputChecks.CheckFrameCorrelation();
+MobileInputChecks.CheckSurfaceLoss(onDemand: true);
+MobileInputChecks.CheckConcurrentTransfer();
 #endif
 var window = new MobileWindow();
 var down = new PadSample(true, (ushort)(GamepadButtons.A | GamepadButtons.LeftThumb | GamepadButtons.RightThumb), 12, 34, 123, -456, 789, -1024);
@@ -189,6 +191,10 @@ using (var frames = new MobilePresenter())
     Check(frames.CopyFrame(copy, out _, out _) == 0, "Resize exposed old pixels with new dimensions.");
 }
 
+#if ATRIA_FRAME_STATS
+bool compareTransfer = args is [_, _, "--combat-transfer"];
+if (compareTransfer) args = args[..2];
+#endif
 if (args.Length == 2)
 {
     string assets = Path.GetFullPath(args[0]);
@@ -227,6 +233,13 @@ if (args.Length == 2)
                 if (!menuSeen && (width, height) == (2560, 1440))
                 {
                     MobileInputChecks.CheckMenuFrames(sessionWindow, frames, pixels, sequence);
+#if ATRIA_FRAME_STATS
+                    if (compareTransfer)
+                    {
+                        MobileInputChecks.CompareTransfer(sessionWindow, frames, pixels, task);
+                        timeout.Restart();
+                    }
+#endif
                     menuSeen = true;
                     menuTime = timeout.ElapsedMilliseconds;
                 }

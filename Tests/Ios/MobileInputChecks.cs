@@ -12,10 +12,13 @@ namespace Tests.Ios;
 
 public static class MobileInputChecks
 {
-    public static void CheckSurfaceLoss()
+    public static void CheckSurfaceLoss(bool onDemand = false)
     {
         var window = new MobileWindow();
         using var presenter = new MobilePresenter { WaitBudgetMilliseconds = () => 0 };
+#if ATRIA_FRAME_STATS
+        if (onDemand) presenter.BeginCombatTransfer(true);
+#endif
         var frames = new NativeDialogueFrameHost(window, presenter, ControlBindings.Parse(new byte[64]),
             new ScanCodeEdges(), new ModalFrameGate(new MonotonicModalClock(), 0),
             (_, _) => { }, _ => { }, _ => false, [], () => 0);
@@ -57,6 +60,31 @@ public static class MobileInputChecks
         pixels[0] = ushort.MaxValue;
         combat.Present(pixels);
         Check(presenter.CopyFrame(copy, out _, out _) == first + 1 && copy[0] != copy[1], "No fresh image after resume.");
+#if ATRIA_FRAME_STATS
+        if (onDemand)
+        {
+            for (int i = 0; i < pixels.Length; i++) pixels[i] = unchecked((ushort)i);
+            frames.Overlay = target => target[0] = 123;
+            combat.Present(pixels);
+            combat.Present(pixels);
+            Array.Clear(pixels);
+            int latest = presenter.CopyFrame(copy, out _, out _, first + 1);
+            Check(latest == first + 3, "Did not acquire the latest complete step.");
+            for (int i = 0; i < copy.Length; i++)
+                Check(copy[i] == Atria.Core.Presentation.Sprites.SpriteRaster.ToBgra32(i == 0 ? (ushort)123 : unchecked((ushort)i)),
+                    "The display lost a color or the overlay.");
+            copy[1] = 7;
+            Check(presenter.CopyFrame(copy, out _, out _, latest) == latest && copy[1] == 7, "Duplicate conversion.");
+            Check(presenter.CopyFrame(copy, out _, out _) == latest && copy[1] != 7, "Failed full refresh.");
+            Check(presenter.CopyFrame(copy.AsSpan(1), out _, out _) == -1, "Accepted a short destination.");
+            frames.Overlay = null;
+            frames.Present();
+            Check(presenter.CopyFrame(copy, out _, out _) == latest + 1 && copy[0] != copy[123],
+                "Returning to normal BGRA used the pending overlay.");
+            first = latest;
+            presenter.WaitBudgetMilliseconds = null;
+        }
+#endif
         window.RequestClose();
         frames.Present();
         Check(presenter.CopyFrame(copy, out _, out _) == first + 1, "Published a closed frame.");
@@ -85,17 +113,105 @@ public static class MobileInputChecks
             }
             long elapsed = Environment.TickCount64 - start;
             Check(next > sequence && pixels.AsSpan().SequenceEqual(original) == (button == GamepadButtons.DpadUp),
-                $"First published image did not match {button}.");
+                $"First published image did not match {button} ({sequence} -> {next}, {elapsed} ms).");
             Console.WriteLine($"Menu {button}: copied changed image {sequence} -> {next} after {elapsed} ms.");
             sequence = next;
         }
     }
 
+#if ATRIA_FRAME_STATS
+    // The producer may replace unread publications while the single reader expands a claimed slot.
+    public static void CheckConcurrentTransfer()
+    {
+        using var presenter = new MobilePresenter { WaitBudgetMilliseconds = () => 0 };
+        presenter.BeginCombatTransfer(true);
+        const int last = 120;
+        var copy = new uint[640 * 480];
+        using var reading = new ManualResetEventSlim();
+        var producer = Task.Run(() =>
+        {
+            var pixels = new ushort[copy.Length];
+            for (ushort i = 1; i <= last; i++)
+            {
+                Array.Fill(pixels, i);
+                Check(presenter.TryPublishCombat565(pixels), "Missed the B transfer path.");
+                if (i == 1) Check(reading.Wait(5000), "Reader did not start.");
+            }
+        });
+        int previous = 0;
+        long start = Environment.TickCount64;
+        while (previous < last && Environment.TickCount64 - start < 10000)
+        {
+            int next = presenter.CopyFrame(copy, out _, out _, previous);
+            if (next == previous) { Thread.Yield(); continue; }
+            reading.Set();
+            uint expected = Atria.Core.Presentation.Sprites.SpriteRaster.ToBgra32((ushort)next);
+            Check(next > previous && !copy.AsSpan().ContainsAnyExcept(expected), "Torn or stale B frame.");
+            previous = next;
+        }
+        producer.GetAwaiter().GetResult();
+        Check(previous == last, "The final publication was lost.");
+    }
+
+    /// <summary>Drive the actual diagnostic menu and two unmodified 75 s rounds using a simulated display.</summary>
+    public static void CompareTransfer(MobileWindow window, MobilePresenter frames, uint[] pixels, Task game)
+    {
+        int previous = 0;
+        ulong context = 0;
+        string? label = null;
+        void WaitFor(string scene, int timeoutMs, string? previousLabel = null)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long poll = 0;
+            while (clock.ElapsedMilliseconds < timeoutMs)
+            {
+                if (game.IsCompleted) throw new InvalidOperationException("Game ended during transfer check.", game.Exception);
+                int sequence = frames.CopyFrame(pixels, out _, out _, previous);
+                if (sequence > 0) previous = sequence;
+                if (poll % 6 == 0)
+                {
+                    using var json = System.Text.Json.JsonDocument.Parse(CopySnapshot(window));
+                    var ui = json.RootElement;
+                    if (ui.GetProperty("scene").GetString() == scene)
+                    {
+                        context = ui.GetProperty("contextId").GetUInt64();
+                        label = ui.TryGetProperty("combatModeLabel", out var mode) ? mode.GetString() : null;
+                        if (previousLabel == null || label != null && label != previousLabel) return;
+                    }
+                }
+                poll = Math.Max(poll + 1, clock.ElapsedMilliseconds * 60 / 1000);
+                int wait = (int)(poll * 1000 / 60 - clock.ElapsedMilliseconds);
+                if (wait > 0) Thread.Sleep(wait);
+            }
+            throw new TimeoutException($"No {scene} transition after {timeoutMs} ms.");
+        }
+
+        WaitFor("main", 3000);
+        string? original = label;
+        for (int mode = 0; mode < 3; mode++)
+        {
+            window.SubmitUiCommand(new(context, MobileUiAction.Activate, "diagnostic.combatMode"));
+            WaitFor("main", 3000, label);
+            if (mode == 2) break;
+            Check(label?.Contains("80") == true, "B must retain the 80 Hz target.");
+            window.SubmitUiCommand(new(context, MobileUiAction.Activate, "diagnostic.benchmark"));
+            WaitFor("benchmark", 15000);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            WaitFor("main", 100000);
+            Check(timer.ElapsedMilliseconds >= 73000, "Timed benchmark was interrupted.");
+        }
+        Check(original != null && label == original, "Failed to restore default combat.");
+    }
+#endif
+
     private static byte[] CopySnapshot(MobileWindow window)
     {
+        // The scene can change between measuring and copying the snapshot.
         byte[] json = new byte[window.CopyUiSnapshot([])];
-        Check(json.Length > 0 && window.CopyUiSnapshot(json) == json.Length, "Missing cold-start UI snapshot.");
-        return json;
+        int count;
+        while ((count = window.CopyUiSnapshot(json)) > json.Length) json = new byte[count];
+        Check(count > 0, "Missing UI snapshot.");
+        return count == json.Length ? json : json[..count];
     }
 
     public static string RunContextHandoff()

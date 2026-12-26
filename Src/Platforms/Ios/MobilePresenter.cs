@@ -2,10 +2,10 @@ using Atria.Core.Contracts.Presentation;
 
 namespace Atria.Platforms.Ios;
 
-/// <summary>Owns copied BGRA frames and bounds the producer until the host copies the latest frame.</summary>
+/// <summary>Owns complete frames and presents the latest one to a single serial display reader.</summary>
 public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDisposable
 #if ATRIA_FRAME_STATS
-    , ISceneStepObserver
+    , ISceneStepObserver, ICombatFrameTransfer
 #endif
 {
     public const int MaximumPixels = 2560 * 1440;
@@ -26,6 +26,13 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
 #if ATRIA_FRAME_STATS
             if (value is null && waitBudget is not null)
             {
+                CombatTransfer? finished;
+                lock (sync)
+                {
+                    finished = transfer;
+                    transfer = null;
+                }
+                finished?.Report();
                 long us = (long)(waitTicks * (1_000_000d / System.Diagnostics.Stopwatch.Frequency));
                 Console.WriteLine($"CombatWait polls={polls} zero={zero} expired={expired} budgetMs={budgetMs} waitedUs={us}.");
                 polls = zero = expired = 0;
@@ -36,6 +43,29 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
         }
     }
 #if ATRIA_FRAME_STATS
+    private CombatTransfer? transfer;
+    private ushort[]? latest565, spare565;
+    private bool claimed565;
+
+    public void BeginCombatTransfer(bool onDemand)
+    {
+        lock (sync)
+        {
+            if (waitBudget is null || transfer is not null)
+                throw new InvalidOperationException("Expected one transfer probe per combat wait scope.");
+            transfer = new CombatTransfer(onDemand);
+        }
+    }
+
+    public bool TryPublishCombat565(ReadOnlySpan<ushort> pixels)
+    {
+        // Only the ordinary, nonblocking B path. Menus and frozen draws keep their original pacing.
+        if (transfer is not { OnDemand: true } || waitBudget?.Invoke() != 0) return false;
+        if (pixels.Length != 640 * 480) throw new ArgumentException("Expected a complete legacy frame.");
+        Publish([], null, pixels);
+        return true;
+    }
+
     private int polls, zero, expired;
     private long budgetMs, waitTicks;
     private SceneStepTiming? step, publishedStep;
@@ -108,23 +138,52 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     public void Present(ReadOnlySpan<uint> pixels) => PresentCached(pixels, null);
 
     /// <summary>Keep the input and simulation pacing even when the display already owns this image.</summary>
-    public void PresentCached(ReadOnlySpan<uint> pixels, object? token)
+    public void PresentCached(ReadOnlySpan<uint> pixels, object? token) => Publish(pixels, token, []);
+
+    private void Publish(ReadOnlySpan<uint> pixels, object? token, ReadOnlySpan<ushort> compact)
     {
 #if ATRIA_FRAME_STATS
         Acquisition? observed;
 #endif
         lock (sync)
         {
+#if ATRIA_FRAME_STATS
+            if (!compact.IsEmpty)
+            {
+                width = 640;
+                height = 480;
+            }
+            else
+#endif
             if (pixels.Length != width * height) throw new ArgumentException("Frame dimensions do not match pixels.");
             if (!hasFrame || token is null || !ReferenceEquals(lastToken, token))
             {
-                if (frame.Length != pixels.Length) frame = new uint[pixels.Length];
-                pixels.CopyTo(frame);
+#if ATRIA_FRAME_STATS
+                if (!compact.IsEmpty)
+                {
+                    // CopyFrame has one serial reader. Never overwrite its slot during conversion.
+                    frame = []; // The menu may have left a much larger BGRA buffer.
+                    if (claimed565) (latest565, spare565) = (spare565, latest565);
+                    latest565 ??= new ushort[compact.Length];
+                    compact.CopyTo(latest565);
+                    claimed565 = false;
+                }
+                else
+#endif
+                {
+#if ATRIA_FRAME_STATS
+                    latest565 = spare565 = null;
+                    claimed565 = false;
+#endif
+                    if (frame.Length != pixels.Length) frame = new uint[pixels.Length];
+                    pixels.CopyTo(frame);
+                }
                 sequence = sequence == int.MaxValue ? 1 : sequence + 1;
                 lastToken = token;
                 hasFrame = true;
 #if ATRIA_FRAME_STATS
                 publishedAt = Environment.TickCount64;
+                transfer?.Published(sequence, !compact.IsEmpty, publishedAt);
                 publishedStep = step;
                 step = null;
 #endif
@@ -175,6 +234,10 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     /// <summary>Pass the last copied sequence to reuse the previous destination. Zero requests a full copy.</summary>
     public int CopyFrame(Span<uint> destination, out int w, out int h, int previousSequence = 0)
     {
+        int acquired;
+#if ATRIA_FRAME_STATS
+        ushort[]? source = null;
+#endif
         lock (sync)
         {
             w = width;
@@ -183,17 +246,34 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
             TraceCopy = false;
 #endif
             if (!hasFrame) return 0;
-            if (destination.Length < frame.Length) return -1;
+            if (destination.Length < w * h) return -1;
+            acquired = sequence;
+#if ATRIA_FRAME_STATS
+            transfer?.Requested(sequence, previousSequence, Environment.TickCount64);
+#endif
             if (previousSequence != sequence)
             {
-                frame.CopyTo(destination);
 #if ATRIA_FRAME_STATS
+                if (latest565 is not null)
+                {
+                    source = latest565;
+                    claimed565 = true;
+                }
+                else frame.CopyTo(destination);
                 Acquired(previousSequence);
+#else
+                frame.CopyTo(destination);
 #endif
             }
             consumed.Set();
-            return sequence;
         }
+#if ATRIA_FRAME_STATS
+        // MobileSession serializes readers. The producer lock is free during RGB expansion.
+        if (source is not null)
+            for (int i = 0; i < source.Length; i++)
+                destination[i] = Atria.Core.Presentation.Sprites.SpriteRaster.ToBgra32(source[i]);
+#endif
+        return acquired;
     }
 
     public void Dispose() => consumed.Dispose();

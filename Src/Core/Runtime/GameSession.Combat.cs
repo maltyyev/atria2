@@ -219,12 +219,16 @@ public sealed partial class GameSession
         ulong outer = 0, frozen = 0;
         var waiter = window as IInputWait;
 #if ATRIA_FRAME_STATS
-        bool frameLocked = oneStepPerFrame && waiter is not null;
+        bool frameLocked = FastCombatEnabled && waiter is not null;
         combat.Ui.Schedule.Diagnostic80Hz = frameLocked;
         var steps = frameLocked ? new SceneScheduler(1) : null;
         // A 60 Hz screen can take the latest completed image without blocking the 80 Hz simulation.
         if (frameLocked && presenter is IFrameWaitLimiter limiter)
+        {
             limiter.WaitBudgetMilliseconds = () => blockingControls || combat.Coordinator.NativePause ? 17 : 0;
+            if (presenter is ICombatFrameTransfer transfer)
+                transfer.BeginCombatTransfer(combatProbe == CombatProbe.OnDemand);
+        }
         Console.WriteLine($"CombatCadence frameLocked={frameLocked} periodUs={(frameLocked ? 12500 : combat.Ui.Schedule.Period * 1000)}.");
 #endif
         bool afterRender = false;
@@ -291,7 +295,7 @@ public sealed partial class GameSession
         }
 
 #if ATRIA_FRAME_STATS
-        if (steps is not null) Console.WriteLine($"CombatClock maxLatenessUs={steps.MaxLatenessUs}.");
+        if (steps is not null) combat.Ui.Schedule.ReportClock(steps.MaxLatenessUs);
         if (!combat.Coordinator.Completed) return default; // Timed benchmark ended mid-round.
 #endif
         Console.WriteLine($"Diagnostic combat: original untimed opportunities={outer}, frozenRenders={frozen}, logicalFrames={combat.Coordinator.FrameSerial}, return={combat.Coordinator.TerminalResult!.Value.ReturnCode}. Production cadence remains unverified.");

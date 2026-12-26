@@ -13,7 +13,9 @@ public sealed partial class GameSession
     private const int BenchmarkSeconds = 75;
     private readonly Stopwatch benchmarkClock = new();
     private bool benchmarkRequested, benchmarkCancelled;
-    private bool oneStepPerFrame;
+    private enum CombatProbe { Original, Control, OnDemand }
+    private CombatProbe combatProbe;
+    private bool FastCombatEnabled => combatProbe != CombatProbe.Original;
     private string? benchmarkScene;
     private int benchmarkSecond;
     private long rolandFirstAttackMs, rolandMovingMs, rolandSampleMs;

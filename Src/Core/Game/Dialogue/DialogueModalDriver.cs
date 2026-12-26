@@ -231,12 +231,21 @@ public sealed class NativeDialogueFrameHost : IDialogueFrameHost
         return overlayFrame;
     }
 
-    public void Present()
+    public void Present() => PresentCore(false);
+
+    internal void PresentCore(bool combat)
     {
         if (Closed || !Focused) return;
         if (PresentCustomFrame?.Invoke() == true)
             return;
         var completed = WithOverlay();
+#if ATRIA_FRAME_STATS
+        if (combat && presenter is ICombatFrameTransfer transfer)
+        {
+            if (Closed || !Focused) return;
+            if (transfer.TryPublishCombat565(completed)) return;
+        }
+#endif
         for (int i = 0; i < frameBuffer.Length; i++)
         {
             presentation[i] = SpriteRaster.ToBgra32(completed[i]);

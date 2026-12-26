@@ -243,7 +243,12 @@ public sealed partial class GameSession
         {
             if (snapshot.CombatModeLabel is not null && state.Mode == GameMode.MainMenu && !menu.Confirmation)
             {
-                oneStepPerFrame = !oneStepPerFrame;
+                combatProbe = combatProbe switch
+                {
+                    CombatProbe.Original => CombatProbe.Control,
+                    CombatProbe.Control => CombatProbe.OnDemand,
+                    _ => CombatProbe.Original
+                };
                 mobileUiContent = null;
             }
             return;
@@ -358,11 +363,15 @@ public sealed partial class GameSession
         if (scene == "main" && state.Mode == GameMode.MainMenu && !menu.Confirmation)
         {
             bool be = GameText.Current.Language == LocalizationCatalog.BelarusianLanguage;
-            string label = oneStepPerFrame ? "Бой · 80 FPS"
-                : (be ? "Бой · звычайны" : "Бой · обычный");
+            string label = combatProbe switch
+            {
+                CombatProbe.Control => be ? "Б · 80 · кантроль" : "Б · 80 · контроль",
+                CombatProbe.OnDemand => be ? "Б · 80 · тэст" : "Б · 80 · тест",
+                _ => be ? "Бой · звычайны" : "Бой · обычный"
+            };
             candidate = candidate with { CombatModeLabel = label };
         }
-        if (oneStepPerFrame && scene is "combat" or "benchmark")
+        if (FastCombatEnabled && scene is "combat" or "benchmark")
             candidate = candidate with { FastCombat = true };
 #endif
         mobileUiContent = content;
