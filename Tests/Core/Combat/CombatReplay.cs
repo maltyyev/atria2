@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Atria.Core.Game.Combat;
+using Atria.Core.Presentation.Sprites;
 using Atria.Core.Resources;
 using Atria.Core.Runtime.Timing;
 using Trial = Tests.Core.Combat.CombatBurstComparison.Trial;
@@ -107,8 +108,7 @@ internal static class CombatReplay
         foreach (var sample in samples) output.WriteLine(sample);
     }
 
-    /// <summary>Reuse observed deadlines and held states. No wall clock, sleeps or inferred ticks on replay.</summary>
-    internal static void Replay(string root, string path, bool varyDisplay)
+    private static List<Sample> ReadSamples(string path)
     {
         using var input = File.OpenText(path);
         if (input.ReadLine() != Header) throw new InvalidDataException("Invalid combat trace header.");
@@ -125,7 +125,76 @@ internal static class CombatReplay
         }
         if (samples.Count < 2 || samples[^1].Milliseconds < 75000 || samples[^2].Milliseconds >= 75000)
             throw new InvalidDataException("Trace must stop at the first sample at or after 75 seconds.");
+        return samples;
+    }
 
+    /// <summary>Keep all recorded steps. Vary raster demand or isolate producer-side buffer work after raster.</summary>
+    internal static void MeasurePixels(string root, string path, string demand)
+    {
+        var samples = ReadSamples(path);
+        if (samples.Count < 600) throw new InvalidDataException("Trace too short for warmup.");
+        bool send = demand is "send-all" or "send-60";
+        bool drawAll = send || demand == "all";
+        ushort[] frame = send ? new ushort[640 * 480] : [];
+        uint[] converted = new uint[frame.Length], published = new uint[frame.Length];
+        using var process = Process.GetCurrentProcess();
+        using (var warmup = new Trial(root, Seed))
+            Run(warmup, Open(root, warmup, false), 600);
+        using var trial = new Trial(root, Seed);
+        var host = Open(root, trial, false);
+        var cpu = process.TotalProcessorTime;
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        long start = Stopwatch.GetTimestamp();
+        var (drawn, sent, sounds) = Run(trial, host, samples.Count);
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        cpu = process.TotalProcessorTime - cpu;
+
+        // Force the final image outside the measured interval, even for the no-demand control.
+        string image = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(host.Execution.CachedFrame.Span)));
+        if (send && (sent == 0 || !published.AsSpan().SequenceEqual(converted)))
+            throw new InvalidDataException("Producer buffer was not copied.");
+        using var state = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        AppendState(state, trial);
+        Console.WriteLine(FormattableString.Invariant(
+            $"demand={demand} steps={samples.Count} drawn={drawn} sent={sent} sounds={sounds} rng={trial.Random.Calls} wallMs={elapsed.TotalMilliseconds:F1} cpuMs={cpu.TotalMilliseconds:F1} bytes={bytes} state={Convert.ToHexString(state.GetHashAndReset())} image={image}"));
+
+        (int Drawn, int Sent, int Sounds) Run(Trial world, CombatExecutionHost driver, int count)
+        {
+            driver.Ui.Schedule.Diagnostic80Hz = true;
+            int drawn = 0, sent = 0, sounds = 0, lastSlot = -1;
+            for (int i = 0; i < count; i++)
+            {
+                var sample = samples[i];
+                sample.Apply(world, false);
+                if (!driver.OuterOpportunity(present: false).LogicalFrameProduced)
+                    throw new InvalidDataException($"Missing logical step at {i}.");
+                int slot = (int)(sample.Milliseconds * 60 / 1000);
+                if (drawAll || (demand == "60" && slot != lastSlot))
+                {
+                    if (!driver.PresentCached()) throw new InvalidDataException($"Missing frame at {i}.");
+                    drawn++;
+                }
+                if (send && (demand == "send-all" || slot != lastSlot))
+                {
+                    // Model only the legacy producer's two copies and RGB565 expansion. No locks, waits or GPU.
+                    driver.Execution.CachedFrame.Span.CopyTo(frame);
+                    for (int j = 0; j < frame.Length; j++) converted[j] = SpriteRaster.ToBgra32(frame[j]);
+                    converted.AsSpan().CopyTo(published);
+                    sent++;
+                }
+                lastSlot = slot;
+                sounds += world.Audio.Count;
+                world.Audio.Clear();
+            }
+            return (drawn, sent, sounds);
+        }
+    }
+
+    /// <summary>Reuse observed deadlines and held states. No wall clock, sleeps or inferred ticks on replay.</summary>
+    internal static void Replay(string root, string path, bool varyDisplay)
+    {
+        var samples = ReadSamples(path);
         if (varyDisplay)
         {
             foreach (int hz in new[] { 0, 30, 40, 60, 80, 120, -1 })

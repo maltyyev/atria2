@@ -1,6 +1,6 @@
 # Performance checks
 
-[Current plan](OptimizationPlan.md) · [Profiling protocol](Profiling.md) · [Rendering experiments](RenderingPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
+[Current plan](OptimizationPlan.md) · [Stage 6 profile](#stage-6-whole-game-profile) · [Profiling protocol](Profiling.md) · [Rendering experiments](RenderingPlan.md) · [PC combat](#combat) · [iPhone](#iphone) · [Clock experiments](#combat-clock-experiment-after-ios-build-31) · [Build 33 B](#iphone-16-build-33-five-consecutive-b-trials)
 
 This is a chronological measurement log. Read each result with its build, scenario, units and instrumentation. The [acceptance criteria](OptimizationPlan.md#как-принимаем-изменения) describe future checks. A measured frame submission, a simulation step and an iteration of the old outer loop count different work.
 
@@ -1294,3 +1294,177 @@ if ($LASTEXITCODE) { throw 'Display comparison failed' }
 - [Strike](Core/Combat/CombatFrameSoundTests.cs) dispatch retained the 32 ms marker and the next deadline of 64 ms despite observation at 100 ms. [Travel](Core/Exploration/ExplorationTests.cs) advanced on millisecond 1 and then every 31 ms under a strict comparison. A mid-step pause, reset and restore produced one arrival, one footstep, one day and one five-gold payment.
 - [The queue measurement](Core/Timing/SceneSchedulerTests.cs) warms up 100,000 recurring dispatches, then reports the median of five runs of 100,000. Removing one entry, scanning for the next and rearming took 55.0, 261.9 and 341.8 ns per dispatch with 1, 16 and 64 active entries on this Windows run. All three steady-state loops allocated zero managed bytes on the calling thread. This excludes setup, queue growth and gameplay handlers. CPU and energy on the phone require a separate device run.
 - [Mobile checks](Ios/Program.cs) exercise a signal before sleep, a signal during sleep, text, resize, focus loss, resume and shutdown on the managed iOS adapter. Actual frame consumption still uses the presenter's completion signal. When adding an asynchronous scene operation, wake the owning loop on completion and recheck its queue before waiting again.
+
+## Stage 6 whole-game profile
+
+December 26, 2026 · plan v4 · PC baseline `c4ccae0` (last production change `61fd727`) · [protocol](Profiling.md) · [next experiment](RenderingPlan.md#порядок-эксперимента)
+
+**Decision.** Keep stage 7 first. Measure the work between a finished combat raster and publication on iPhone B, while continuing to draw every scheduled frame. Test drawing on demand separately. In ordinary play, combat accounted for 36.61% of measured process CPU. Six common noncombat scenes together accounted for 51.46%. Those scenes matter even though the highest instantaneous cost was in HD town. No device build, runtime policy or combat rule changed in this study.
+
+### Evidence and coverage
+
+- Re-indexed 91 files in local `artifacts/stage/ios-{36..41}/DeviceLogs` trees by SHA-256 (33 distinct files across versions). Select the build inside the host log, pair the managed session by run, then join by sequence within that session. Different backup folders can contain the same session. Short hashes below identify the source files. Keep raw logs local. There was no build 42 session in the inspected log set.
+- Ordinary B control: [iPhone 16 build 37](#iphone-16-build-37-ordinary-play), iOS 27.2.1, December 20, clock implementation `8c85980`. Host/managed pairs `20a85fb/e594409` and `fe67c88/f636c1c`. Excluded the other OS session `6b483f5`. Foreground 1096.859 and 2602.079 s, covered 1082.803 and 2530.394 s. Total 507 windows, 3613.197 s of 3698.938 s (97.68%), CPU 1324.723 s (36.66% of one core), 28 intervals over 50 ms. The uncovered 85.741 s include short scenes and boundaries. No imputation. These weights describe two play sessions, not a typical player's guaranteed mix.
+- Separate stress control: [build 33 B](#iphone-16-build-33-five-consecutive-b-trials), code baseline `50cfaea`, five consecutive 75 s EBAT916 battles, 6 allies, 9 enemies, seed 123. Join [windows](Ios/iPhone16.build33.csv), [stage times](Ios/iPhone16.frames33.csv) and [loop times](Ios/iPhone16.gaps33.csv) by window, selecting `FrameStages` and `FrameLoop` once. Keep only `benchmark`. Match [battle totals](Ios/iPhone16.combat33.csv) by battle. 374.446 s covered of 375.027 active (99.85%). Per-run CPU 42.87, 42.89, 42.80, 42.88, 42.73%. Do not merge these with ordinary fights or the manual PC trace.
+- Corroboration only: build 34 `7218972`, 36 `c78d619`, 38 `ee0ca1e`, 39 `ee11bdf/d63841d`, 40 `55196d6`, 41 `10ac6c2/cb76341` and `cc3e284/6055ef1` (host/managed). Build numbers identify device evidence, not a guarantee that a clean checkout reproduces the signed app. Routes, OS versions, local art and code changed. No controlled comparison of releases, A vs B, or energy follows from this set.
+
+### Counter boundaries
+
+Use the [instrument map and code links](Profiling.md#1-проверить-что-уже-измеряется) with these version-specific rules. Keep diagnostics enabled on iPhone. Checked the managed switch in [object build](../Build/Ios/Compile-Object.ps1) and [host](../Src/Hosts/Ios/Atria.Ios.csproj), the [Swift export](../Build/Ios/Build-Host.sh) and [package definition](../Src/Hosts/Ios/Swift/Package.swift). The older sessions contain both managed and Swift records. This does not certify a new installation.
+
+| Question and owner | Clock, interval and coverage | Interpretation for reuse |
+| --- | --- | --- |
+| Scene cost, Swift display callback, `FrameStats` | First poll sets the baseline. Close at about 10 s, scene/size change or focus boundary. Keep ≥1 s. Process CPU from clock deltas, elapsed ms, counters per poll, intervals at completed fresh submissions | Sum integer ms before dividing. At most about 1 ms of truncation per window per sum. `polls` and `callbacks` agreed. `metal` includes repeats, `new` means a different submitted sequence, `skipped` counts intervening numbers. None identifies changed pixels or panel scanout. |
+| Display stages, Swift main thread, `FrameStages/Peak/Loop` | Each callback, µs by path split. Copy includes the bridge and lock, upload includes texture replacement, then drawable, encoding/commit and completion wait. GPU timestamps overlap the wait. Main thread CPU and sleep between callbacks are separate | A peak is a subset of totals. Observer wakes are main run loop counts, not combat passes. `mainCpuUs` excludes the render callback. The other 96.2% of route CPU lacks a thread/operation attribution here. Never sum CPU, GPU and elapsed spans. |
+| Simulation, managed game thread, `CombatCadence/Clock/Samples/Decisions` | Period and maximum lateness per fight. Time parts of one pass per 257, decisions on the offset pass at countdown 128, µs | Subcalls nest. Sampling is periodic, so do not extrapolate rare work from it. A maximum cannot recover missed deadlines. Keep pass counts for A and scheduled steps for B. |
+| Drawing and waiting, managed game thread | `CombatRender` every drawn step, `CombatWait` inside handoff, `CombatIdle` between passes. Elapsed µs. `CombatStats` between observations by any HP loss, ms | Build 33 evaluated `CachedFrame` **after** BeginPresent. Build 37 does so **before** BeginPresent. Compare combined durations only across these versions. Neither measures exclusive CPU. HP loss is not an individual hit counter. |
+| Command response, managed producer and Swift consumer | Sampled `SceneFrame` through publication/acquisition in ms, plus `FrameSubmit` copy-return to commit in µs. Long gaps, ownership changes and selected actions get extra samples | Join as below. Repeated outer observations measure transitions. Missing changes and replaced submissions are unknown, not zeros. |
+| Sound, serial effect queue | `FrameLoop` counts commands, starts and submissions, apportions busy wall µs per window, records enqueue-to-schedule maximum and count over 50 ms | Queue delay and time to schedule differ. Neither measures speaker latency or mixer thread CPU. Commands can span window boundaries. |
+| Memory, focus and energy | Managed bytes and collection deltas per fight. Host snapshots at window close include peak RSS, thermal state and, on later builds, current RSS, heap and cumulative collections. `PowerStats` snapshots at window/lifecycle boundaries, unplugged segment ms | No GC pause duration, retained-object count or energy per subsystem. Scene totals include nested work under the reported owner. Never add nested dialogue time a second time. |
+
+### Device cost by scene
+
+Times in seconds unless marked. CPU share uses the measured build 37 route only. CPU cost per fresh sequence includes the entire process. Percentile columns give the **maximum reported value of each window statistic** in ms. They can come from different windows. Individual intervals are unavailable. Gap rates in short scenes are descriptive. Main had no fresh sequence inside the measured intervals. The table does not include time to the first visible screen.
+
+| Scene | Windows / seconds | CPU s / route share | One core / CPU ms per new | New per s / skipped | Worst p50/p95/p99/max | >50 ms count / min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| combat | 121 / 1134.479 | 484.984 / 36.61% | 42.75% / 7.12 | 60.04 / 22606 | 16.67/18.23/18.91/62.93 | 1 / 0.05 |
+| interior | 101 / 837.232 | 281.629 / 21.26% | 33.64% / 5.61 | 59.95 / 0 | 16.65/18.44/31.35/132.51 | 10 / 0.72 |
+| world | 99 / 509.267 | 167.659 / 12.66% | 32.92% / 5.50 | 59.81 / 0 | 16.66/18.36/52.42/69.09 | 12 / 1.41 |
+| dungeon | 38 / 347.121 | 112.161 / 8.47% | 32.31% / 5.38 | 60.06 / 0 | 16.66/17.32/18.78/30.46 | 0 / 0.00 |
+| town | 57 / 263.691 | 84.987 / 6.42% | 32.23% / 5.39 | 59.81 / 3 | 16.67/33.07/49.18/65.96 | 2 / 0.46 |
+| status | 26 / 208.017 | 80.140 / 6.05% | 38.53% / 6.42 | 60.01 / 0 | 16.65/18.57/18.88/49.82 | 0 / 0.00 |
+| combat.selection | 11 / 104.941 | 35.662 / 2.69% | 33.98% / 5.66 | 60.01 / 0 | 16.65/16.89/17.18/50.41 | 1 / 0.57 |
+| shop | 9 / 69.604 | 24.036 / 1.81% | 34.53% / 5.75 | 60.01 / 0 | 16.65/17.42/18.84/29.90 | 0 / 0.00 |
+| town HD | 8 / 32.088 | 20.397 / 1.54% | 63.57% / 10.65 | 59.71 / 0 | 16.65/17.53/31.60/60.41 | 1 / 1.87 |
+| inn | 5 / 35.323 | 11.282 / 0.85% | 31.94% / 5.34 | 59.79 / 0 | 16.65/18.49/19.04/63.46 | 1 / 1.70 |
+| pause | 6 / 20.370 | 6.866 / 0.52% | 33.71% / 7.54 | 44.72 / 1 | 33.13/33.59/33.95/44.92 | 0 / 0.00 |
+| combat.experience | 8 / 18.662 | 5.968 / 0.45% | 31.98% / 5.35 | 59.80 / 0 | 16.65/17.12/20.11/20.11 | 0 / 0.00 |
+| load | 4 / 7.968 | 3.087 / 0.23% | 38.74% / 6.53 | 59.36 / 3 | 16.64/17.86/28.45/47.81 | 0 / 0.00 |
+| save | 4 / 5.382 | 2.154 / 0.16% | 40.02% / 6.79 | 58.90 / 5 | 16.66/20.48/44.95/44.95 | 0 / 0.00 |
+| load confirmation | 1 / 4.371 | 1.635 / 0.12% | 37.41% / 6.24 | 59.94 / 0 | 16.63/16.93/17.01/18.31 | 0 / 0.00 |
+| worldEntry | 3 / 4.530 | 1.366 / 0.10% | 30.15% / 5.06 | 59.60 / 0 | 16.63/18.67/19.22/19.22 | 0 / 0.00 |
+| main | 6 / 10.151 | 0.710 / 0.05% | 6.99% / — | 0.00 / 0 | — | 0 / 0.00 |
+| EBAT916 (33) | 40 / 374.446 | 160.387 / separate | 42.83% / 7.14 | 60.00 / 7470 | 16.66/17.04/17.71/66.34 | 1 / 0.16 |
+
+The two 37 sessions recorded 216,910 polls and 215,729 Metal submissions. In combat there were 68,163 polls, 68,113 submissions and 68,112 fresh sequences. In EBAT916 there were 22,498 polls, 22,469 submissions and 22,468 fresh sequences. The other scenes lack exact logical/draw/publication and changed-pixel counts. The screen labels do not separate every dialogue, paused selection, walk, inventory subwindow or transition. Build 34 recorded 5.7 s of movie at 3.1% CPU with no fresh game image. That is a different presentation path. No capture here measures the complete cold launch.
+
+### Where the time goes
+
+Per second of the row's wall time, in milliseconds. Only the first numeric column is measured thread CPU. Other columns are elapsed intervals. GPU work can extend into the wait. Acquisition and upload cover all callbacks in the window, including retries. These measurements cannot apportion the remaining CPU to drawing, system calls or game rules.
+
+| Scenario | Main CPU between callbacks | Copy | Upload | Drawable | Encode | Wait | GPU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main | 13.43 | 0.68 | 0.02 | 0.00 | 0.00 | 0.00 | 0.00 |
+| Interior | 9.89 | 15.46 | 22.72 | 46.42 | 6.27 | 94.68 | 31.40 |
+| World | 10.27 | 16.86 | 23.71 | 69.30 | 6.46 | 95.63 | 32.91 |
+| Dungeon | 12.01 | 15.09 | 22.94 | 147.26 | 6.91 | 93.82 | 30.25 |
+| Inn | 11.85 | 15.37 | 23.65 | 13.20 | 6.22 | 94.34 | 31.91 |
+| Shop | 11.60 | 16.83 | 23.62 | 141.29 | 6.23 | 97.95 | 33.50 |
+| Town | 10.14 | 16.93 | 24.73 | 66.24 | 6.68 | 95.08 | 33.30 |
+| Town HD | 12.14 | 91.32 | 118.48 | 14.01 | 6.91 | 119.50 | 60.90 |
+| Combat | 20.68 | 19.04 | 21.05 | 108.67 | 7.00 | 98.41 | 34.55 |
+| EBAT916 | 8.37 | 16.13 | 21.18 | 2.68 | 5.84 | 93.42 | 32.25 |
+
+**Common work.** Interior, world, dungeon, ordinary town, inn and shop combined used 681.754 CPU s in 2062.238 s. Restricting to windows at least 10 s long still gives 33.75% in interiors (66), 33.14% on the map (25) and 32.41% in ordinary towns (13), all near 60 fresh sequences/s. This is not just a transition average. Build 38 also sustained 35.6% over 450 s of inn windows. These include activity and periods of waiting. None proves exactly how much time the player stood still.
+
+The [outer loop](../Src/Core/Runtime/GameSession.cs) can present an existing buffer outside the due-step loop. The [default gate](../Src/Core/Runtime/Timing/ModalFrameGate.cs) advances every 21 ms unless the threshold changes. On the legacy path [Present](../Src/Core/Game/Dialogue/DialogueModalDriver.cs) expands 307,200 RGB565 values. With no reuse token [MobilePresenter](../Src/Platforms/Ios/MobilePresenter.cs) copies the result and advances the sequence even when the pixels match. A new sequence causes another copy into Swift and a [texture update](../Src/Platforms/Ios/Swift/Sources/AtriaProbe/MetalFrameRenderer.swift). By contrast the static menu can reuse a token. It saw 607 polls and zero new submissions in these windows. Its workload differs in other ways, so the CPU difference is not a savings estimate. Similar copy/upload costs across the six scenes and markedly different drawable waits support testing the shared producer path before tuning each scene's logic. Main-loop CPU between callbacks covers only 3.16% of their CPU. The renderer, game thread and other work are outside that measure.
+
+**HD.** The [town path](../Src/Core/Runtime/GameSession.Artwork.cs) bypasses legacy expansion, retains rows in [ArtworkFrameBuffer](../Src/Core/Presentation/Artwork/ArtworkFrameBuffer.cs) but recomposes effects and hands off an entire buffer. At 60 full transfers per second each BGRA boundary carries 70.3 MiB/s at 640×480 or 474.6 MiB/s at 1920×1080 (6.75× payload, not measured memory bandwidth). In build 37 copy plus upload rose from 41.66 to 209.80 elapsed ms/s. The same comparison in builds 34 and 36 was 39.67 → 188.82 and 43.22 → 212.17. HD CPU was 62.4% over 95 s and 66.1% over 182 s respectively. Repetition across routes and the PC control below implicate both transfer size and local effects. No isolated iPhone CPU fraction for the river, layers or copying is available.
+
+**Combat.** In 37 the 18 fights had 91,042 outer opportunities, 91,024 logical frames and 91,024 draws, zero frozen draws. The 12,500 µs target and zero display budget applied throughout. The corresponding 33 stress counts include 29,995 logical frames and draws at 79.98 steps/s. In 37 the sum of new and skipped sequence numbers was 90,718, short of the managed count by 306. The stress difference was 57. Baselines, partial windows and scene changes prevent exact reconciliation. The sequence ratios estimate how often an intermediate publication was superseded before submission. A missing intermediate sequence is not a lost simulation step.
+
+| Managed measure | Ordinary B, 37 | EBAT916 B, 33 |
+| --- | ---: | ---: |
+| Skipped / (fresh + skipped) | 24.92% | 24.95% |
+| Compose + handoff, elapsed ms per drawn step | 0.484 + 3.325 | 0.881 + 2.947 |
+| Display wait total inside handoff, ms | 5.961 | 1.220 |
+| Idle between passes, elapsed ms per step | 8.633 | 8.602 |
+| Sampled passes / actor work µs / hit work µs | 362 / 7143 / 368 | 120 / 3531 / 65 |
+| Sampled decisions / total µs | 1227 / 1941 | 1338 / 965 |
+| HP loss intervals / >50 ms / max ms | 1092 / 0 / 22 | 1613 / 0 / 26 |
+| Other intervals / >50 ms / max ms | 89914 / 2 / 76 | 28377 / 2 / 63 |
+| Game-thread allocations MiB / collections | 647.70 / 147 | 207.96 / 32 |
+| Effects scheduled / late / worst schedule ms | 6041 / 4 / 96.7 | 5800 / 319 / 323.5 |
+
+The managed interval count excludes the first frame of each fight. Most time **between** steps is waiting. At build 37's observed skip rate the producer prepared about 19.93 more images/s than arrived as new sequences. Those 22,606 intermediate images represent about 26.5 GiB of BGRA output at the producer boundary. They were already skipped downstream. Do not count an extra Swift copy or texture upload saved for each. At 3.325 elapsed ms per handoff, equal cost per frame and entirely busy execution would give about 66.3 CPU ms/s, 15.5% of combat CPU or 5.67% of this route. This is an optimistic scenario, not a measured saving or a hard bound. The cost might be dominated by waits or one-time work. A removable 1 ms per skipped image would instead yield 4.66% in combat and 1.71% on this route before overhead. The comparable 33 envelope of 58.8 ms/s includes raster work due to its earlier timer boundary.
+
+The decision and hit probes give no reason to rewrite AI first. Only 120 passes were sampled in the stress run, with 101,423 µs of music updates inside those samples. Preserve spikes for investigation without extrapolating their rate. Effect queue work occupied 25.56 elapsed ms/s in stress vs 2.3 in ordinary combat. Scheduling after 50 ms occurred in 5.50% vs 0.07% of submitted buffers. Recheck queue tails with sound enabled in the next matched stress test. Avoid attributing those waits to player creation, changing the pool or dropping effects.
+
+### Input, transitions and lifecycle
+
+Rejoined [build 41](#build-41-input-verification) by (session, command ID) and `SceneFrame.to = FrameSubmit.sequence` in that session. All 430 observations had matching contexts and nonnegative submissions. First observations yielded 393 edges and 31 held reads. Six later observations belong to returns from dialogue. For the 414 known changes use the managed deltas through copy, then add `copyToCommitUs / 1000`. For the other ten, the next publication is not proof of the intended visual change. Percentiles below use nearest rank on the sampled observations. No estimate of physical display latency.
+
+| Sample | Count | Capture to read | Read to change | Change to publish | Publish to copy | Copy to commit | Total p50/p95/p99/max, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Edges, p50/p95 in ms | 393, 384 known | 7/28 | 0/7 | 4/7 | 11/13 | 0.57/2.11 | 24.55/47.55/70.11/279.60 |
+| Held, p50/p95 in ms | 31, 30 known | 215/529 | 0/0 | 4/5 | 13/13 | 0.58/0.66 | 231.61/546.53/633.61 |
+| Back 706 | 1 | 30 | unknown | unknown | 7 | 0.595 | 279.595 |
+| Back 893 | 1 | 3 | unknown | unknown | 11 | 0.577 | 219.577 |
+
+- For 29 held movement samples, read to publication was at most 6 ms. Age before a direction becomes eligible is a different issue. For shop commands (90), dialogue (166) and town (52) estimated p95 to submission was 45.52, 40.58 and 48.58 ms. The six later return observations took 18–20 ms from read to publication except ID 508 (76 ms, world return with autosave). A single flag cannot price autosave.
+- In the two post-combat Back cases the enclosing dungeon step ended **241 and 204 ms after the read**. Publication followed 1 ms later in both. Those 242/205 ms precede Swift acquisition. Both records had `changedMs=-1` and no outer autosave flag. The 9/8 collection deltas span entire 47.7/44.3 s enclosing steps. Neither GC nor disk nor a particular cleanup call can be blamed. [Outcome processing](../Src/Core/Runtime/GameSession.Combat.cs) can also present a cleared buffer before [world restoration](../Src/Core/Runtime/GameSession.CombatReturn.cs). Next trace the XP owner's last read, modal return, resources/audio, restored scene, save, first changed publication and submission separately. Preserve intermediate transitions.
+- All 27 build 37 windows with gaps over 50 ms had a worst gap advancing by one sequence. The 132.51 ms interior peak shortly after resuming contained eight callbacks and 130.25 ms outside their measured work, maximum individual gap 16.66 ms. No missing drawable was logged. In stress the 66.34 ms peak (window 24) contained four callbacks, 18.18 ms input and 46.01 ms outside. These data cannot classify an intentional hold vs a late producer. The maximum managed combat lateness in 37 was 67.629 ms. Neither lost simulation time nor perceptible stutter follows from that maximum.
+- Memory: peak RSS reached 384 MiB in 37 and 347 MiB in stress. In the second 41 session the observed RSS range was 256.0–307.4 MiB and heap 83.0–210.1 MiB. The last samples were 276.8 and 115.9 MiB. The [same-route retention check](#build-41-input-verification) remains open. A rising peak alone is insufficient. [Build 42](#build-42-mid-frame-focus-loss) focus loss during combat and the physical stage 4 checks remain deferred.
+- Thermal status was nominal throughout both controls. The two build 37 sessions reported 90→90% and 75→65% battery, brightness 20–35%, volume 20–45%, low power mode off for the unplugged samples. There were interruptions and changes in settings. The last drop crossed a background gap. No discharge comparison is possible. Use matched unplugged routes at stage 11.
+
+### PC controls and reproduction
+
+Windows, .NET SDK 10.0.400, Release, tiered compilation disabled for these launches only, fresh process per battle measurement. Use an isolated tree with the same game data and the test changes from this entry. No actual Windows or Xbox frequency changed. The diagnostics-only test switches have no effect on shipping code.
+
+Local supporting data under `artifacts/stage/profile6-c4ccae0/`: `verified.json` contains the 30 final runs, `runs.json` contains the earlier raster pilot and the plain/diagnostic comparison (use only the latter pairs), `scenes.out` records the five calibration rounds. The `clean.out`, `local.out` and `pixels.out` files preserve the three replay checks. These files are outside Git. Both diagnostic and plain Core test builds succeeded. The plain Core-only checks also passed.
+
+```powershell
+dotnet build Tests/Core/Atria.Core.Tests.csproj -c Release -m:1 -p:ATRIA_FRAME_STATS=1 -p:NuGetAudit=false
+$test = 'Tests/Core/bin/Release/net10.0/Atria.Core.Tests.dll'
+$trace = 'Tests/Core/Combat/Build33B.samples.csv'
+# In a disposable PowerShell session for the measurements
+$env:DOTNET_TieredCompilation = '0'
+dotnet $test Assets/Game --replay-combat-b $trace
+dotnet $test Assets/Game --combat-display-rates $trace
+# Run each variant separately in the orders below.
+dotnet $test Assets/Game --combat-pixel-cost $trace send-all
+dotnet $test Assets/Game --combat-cost
+# Use the packaged 1080p interface directory, not the 4K source.
+$art = 'artifacts/stage/ios-37/Host/xtool/AtriaProbe.app/AtriaProbe_AtriaProbe.bundle/assets/interface'
+dotnet $test $art --scene-pixel-cost
+```
+
+**Replay safety.** At clean `c4ccae0` the four recorded comparisons matched [all expected rows](Core/Combat/Build33B.expected.txt) over 14,056 steps. The ten display comparisons passed. With the local Rahu/HUD changes all four state histories matched, three pixel histories differed, and the ten within-tree checks passed. This is the known [visual baseline difference](#stage-5-attack-and-projectile-order). The new tests on clean production sources reproduced the original 14 rows unchanged. No references were regenerated.
+
+**Raster vs producer.** [CombatReplay](Core/Combat/CombatReplay.cs) warms up a separate world over 600 samples, then runs all 5974 samples of manual EBAT916 (75,002 simulated ms, seed 1839214261). No physical input, waits, mixer, UI overlays, Swift, Metal or real display. Same no-present logical call in every variant. The `60` demand selects the first recorded step in each occupied 1/60 s slot. This leaves 4400 steps with requests, omitting repeated requests for the same state from the 4501-request correctness test. It is a workload model, not a proposed display limit.
+
+For six rounds take the six permutations of `all,60,none` in that order of keys. After each triple run `send-all,send-60`, reversing the pair every other round. Both send variants rasterize all steps. They model just the legacy producer's RGB565 buffer copy, [conversion](../Src/Core/Presentation/Sprites/SpriteRaster.cs) and BGRA publication copy into preallocated buffers, without contention. The other three omit those operations. CPU is process time over the loop. Elapsed time is measured separately. Startup, construction, file reads, final hashes and logging are outside it.
+
+| Demand | Drawn / producer copies of completed BGRA | CPU ms by round | Median CPU / elapsed ms |
+| --- | ---: | --- | ---: |
+| send-all | 5974 / 5974 | 9859.4, 10140.6, 9125.0, 9421.9, 9468.8, 9078.1 | 9445.35 / 9862.30 |
+| send-60 | 5974 / 4400 | 7968.8, 7968.8, 7250.0, 7250.0, 7859.4, 7562.5 | 7710.95 / 7926.50 |
+| all | 5974 / 0 | 2062.5, 1953.1, 2031.2, 2000.0, 2015.6, 2046.9 | 2023.40 / 2072.25 |
+| 60 | 4400 / 0 | 1625.0, 1531.2, 1531.2, 1500.0, 1500.0, 1531.2 | 1531.20 / 1564.90 |
+| none | 0 / 0 | 109.4, 125.0, 125.0, 109.4, 125.0, 109.4 | 117.20 / 115.60 |
+
+All 30 trials produced 962 sound commands, 6063 random calls, identical final state SHA-256 prefix `F163FDF906FC` and final RGB565 prefix `A340555DA160`. The final image is requested outside timing even for `none`. These final hashes differ in scope from the full-history reference. Timing does not verify every step, the separate correctness test does. Per-pair CPU reduction median 19.86% (16.70–23.05%) for producer work skipped with all draws, and 24.81% (21.21–25.58%) for drawing on demand without the producer. Different denominators, never add the percentages or apply them to iPhone CPU. Game-thread allocations were 40,671,584–40,683,864 bytes across variants.
+
+**Instrumentation control.** In separate clean builds with `ATRIA_FRAME_STATS=0` and `=1`, run `--combat-cost` in six alternating pairs starting plain. This existing test uses 600 warmup and 3001 measured automatic steps at 25 ms, a different workload. CPU ms, plain: 1078.1, 1046.9, 1031.2, 1000.0, 1000.0, 953.1. Diagnostic: 1078.1, 1093.8, 1031.2, 1046.9, 1031.2, 1000.0. Same 4335 RNG calls and final image. Extra 104 bytes on the measured thread. Paired CPU overhead median +3.80% (0 to +4.92%), elapsed +2.39% (−1.87 to +13.84%). CPU readings move in roughly 15.6 ms increments. Overlap and run order limit attribution. This covers Core only, excluding device log formatting, Swift and file I/O. Keep diagnostics identical between device variants.
+
+**Scene calibration.** [ScenePixelCost](Core/Presentation/ScenePixelCost.cs) uses the build 37 packaged 1920×1080 `01MERCEN`, empty overlay, fixed selection, no text or input. Five rotated orders, 60 warmups then 600 operations each. Median CPU ms (range) for 600 iterations: RGB565 expansion at 640×480 453.1 (437.5–500.0), two sequential copies of a legacy BGRA frame 62.5 (46.9–156.2), two of an HD frame 1640.6 (1625.0–1734.4), retained HD plate without animation 187.5 (156.2–265.6), same with river, flag and guard 1265.6 (1234.4–1312.5). These are microbenchmarks using different buffers and cache footprints. They cannot be added to battle results. In a separate pixel comparison at 60 ideal requests/s and the default 21 ms step, there were 475 changes after the first image and 124 repeats. The instrumented iPhone never compared pixel content. Changing UI, moving cursors and different thresholds can invalidate this estimate.
+
+### Candidate decisions for stages 7 to 10
+
+| Scene and operation | Evidence, possible size and uncertainty | Smallest discriminating check, risk and stop rule |
+| --- | --- | --- |
+| 7 · B, after raster, before producer copies | 36.61% route weight. 24.92% intervening numbers. Equal-cost scenario up to 15.5% of combat CPU, 5.67% route, possibly zero after overhead. Strong standalone PC signal | First measure the unmodified control with distinct step, render, handoff and request counters. Then gate only the producer's legacy copy, conversion and publication together on demand. Keep every raster, 80 Hz target and current owner. Stop if the consumer waits on the next step, a mandatory image is lost, gameplay differs or CPU stays within noise. |
+| 7 · B, before raster | Separate PC evidence. Under the same optimistic assumptions 0.484 ms × 19.93/s gives 9.6 ms/s, about 2.3% combat CPU or 0.83% of route CPU. The measured interval also contains mandatory work | Only after the handoff comparison, repeat with demand for pixels. Preserve effects and pause transitions. Reject any change to state, step timing, shared pixels or input. |
+| 8 · graphics, HD town | 1.54% route CPU. Even removing the entire observed excess over ordinary towns at equal duration would give about 0.76% of this route. Larger HD coverage changes the weight. Size, effects and UI all differ | Count bytes and updates per layer, compare one retained result at equal pixels. Verify water, flags, guard, labels, dialogue and transitions. No resolution cut. Defer a GPU rewrite until the affected CPU share is known. |
+| 9 · coordinator | Infrequent decision samples and 0.117 s of PC CPU without drawing for 75 s of simulated input cannot price the real full loop. No defensible removable share for tactics or actor work | Compare event order, deadlines, lost time and random calls on the recordings before changing dispatch. Stop on the first unexplained difference. Preserve the old path. No AI changes. |
+| 10 · common noncombat path | 51.46% route CPU. If one in five publications could be removed across these six scenes, even scaling all costs proportionally would give about 10.3% of the route. This sensitivity example is not an observed duplicate rate for them | Record revision changes and full-buffer repeats in controlled idle vs moving samples on one scene. Invalidate on UI, time, input, overlays and resume. Stop if revisions are unreliable or the first response slows. |
+| 10 · return, sound and retention | 204–241 ms in enclosing steps after read. Slow stress sound tails. Persistent growth not established. These require latency and correctness checks independent of mean CPU | Trace just the owner transitions above. Compare the same save before/after a warm return, current RSS, heap and collection deltas. Keep queue timing on a normal and stress run. Reject missing sounds, lost progress or repeated growth. |
+
+### Stage 6 conclusions
+
+1. Combat is the largest single CPU owner on this route. The common legacy path spans more CPU across scenes. EBAT916 has similar total CPU to ordinary combat with more audio pressure. High handoff wall time, intermediate sequences and paired PC measurements point to the producer first.
+2. Slow returns are upstream of the final copy. No interval over 50 ms in the HP-loss group. Keep focus, audio, first-frame latency and memory checks open independently.
+3. Retain existing device counters. PC diagnostics show a small, variable cost. Add only request/ownership counts, timed overruns and a bounded transition trace at the relevant experiments. No further uncontrolled phone session is needed to choose the first test.
+4. Start with one transfer-only comparison against B on the same device and revision. Require lower process CPU beyond spread, stable pace and delivery, identical deterministic state and no input/audio regressions. Revert on failure and retain A as default. No new acceptance threshold.
+5. [Resume at stage 7](OptimizationPlan.md#7-разделить-частоты-симуляции-движения-и-вывода-кадров) with [the control sequence](RenderingPlan.md#порядок-эксперимента), [mobile producer](../Src/Platforms/Ios/MobilePresenter.cs) and [combat presentation](../Src/Core/Game/Combat/NativeCombatPresentationHost.cs). Use the records and PC controls above, then obtain paired phone results. Do not change Windows/Xbox cadence or claim battery savings from these profiles.

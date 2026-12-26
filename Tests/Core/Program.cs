@@ -188,6 +188,16 @@ internal static class Program
             return;
         }
 #if ATRIA_FRAME_STATS
+        if (args is [var interfaceRoot, "--scene-pixel-cost"])
+        {
+            Presentation.ScenePixelCost.Run(interfaceRoot);
+            return;
+        }
+        if (args is [var pixelAssets, "--combat-pixel-cost", var pixelTrace, "all" or "60" or "none" or "send-all" or "send-60"])
+        {
+            Combat.CombatReplay.MeasurePixels(pixelAssets, pixelTrace, args[3]);
+            return;
+        }
         if (args is [var assets, "--record-combat-b"])
         {
             Combat.CombatReplay.Record(assets, Console.Out);
