@@ -257,7 +257,7 @@ public readonly struct CombatInput
     /// <summary>Consumes a combat action edge for one player.</summary>
     public bool Press(int player, CombatAction action, bool allowRepeat = false) => router.Press(player, Map(action), allowRepeat);
     /// <summary>Consumes a configured direct move binding.</summary>
-    public bool PressDirect(int player, InputBinding[] bindings, bool allowRepeat = false) => router.Press(player, bindings, allowRepeat);
+    public bool PressDirect(int player, InputBinding[] bindings, bool allowRepeat = false) => router.Press(player, bindings, allowRepeat, GameAction.Execute);
     /// <summary>Reads held movement or action state for one player.</summary>
     public bool Held(int player, CombatAction action) => router.Held(player, Map(action));
     /// <summary>Gets semantic run state without changing Classic physical bindings.</summary>

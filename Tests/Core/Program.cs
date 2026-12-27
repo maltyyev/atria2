@@ -230,6 +230,9 @@ internal static class Program
             throw new ArgumentException("Pass the original resource and music roots.");
         }
 
+#if ATRIA_FRAME_STATS
+        Combat.CombatResponseTests.Run(args[0]);
+#endif
         PortableTestSuite.Run(args[0], args[1]);
     }
 }

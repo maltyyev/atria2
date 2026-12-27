@@ -67,6 +67,7 @@ public sealed partial class InputRouter : IDisposable
     {
 #if ATRIA_FRAME_STATS
         public long Id { get; init; }
+        public long Routed { get; init; }
         public ulong Context { get; init; }
 #endif
     }
@@ -74,7 +75,7 @@ public sealed partial class InputRouter : IDisposable
     private Edge Capture(long time)
     {
 #if ATRIA_FRAME_STATS
-        return new(time) { Id = ++nextEdgeId, Context = mobileContextId };
+        return new(time) { Id = ++nextEdgeId, Context = mobileContextId, Routed = Environment.TickCount64 };
 #else
         return new(time);
 #endif
@@ -109,6 +110,7 @@ public sealed partial class InputRouter : IDisposable
     private readonly Edge[] unreadMovement = new Edge[InputTokenCapacity];
     private static readonly string[] actionNames = Enum.GetNames<GameAction>();
     internal SceneCommand LastRead { get; private set; }
+    internal Action<SceneCommand>? CombatRead { get; set; }
     internal long Reads { get; private set; }
 
     /// <summary>Track a physical direction's first held read without consuming its press or generating repeats.</summary>
@@ -123,8 +125,9 @@ public sealed partial class InputRouter : IDisposable
         };
         if (token >= 0 && unreadMovement[token].Id == edge.Id) unreadMovement[token] = default;
         LastRead = new(edge.Id, source, action == GameAction.Count ? "Other" : actionNames[(int)action],
-            heldRead, edge.Context, mobileContextId, edge.Time, taken);
+            heldRead, edge.Context, mobileContextId, edge.Time, taken) { Routed = edge.Routed };
         Reads++;
+        if (action != GameAction.Count) CombatRead?.Invoke(LastRead);
     }
 #endif
 
@@ -240,8 +243,22 @@ public sealed partial class InputRouter : IDisposable
     }
 
     internal bool Held(int player, GameAction action, bool worldMovement = false)
-        => Held(player, Profile.Players[player].Bindings[(int)action], worldMovement ? action : GameAction.Count)
-            || player == 0 && (TouchMovement(action) || TouchHeld(action));
+    {
+#if ATRIA_FRAME_STATS
+        bool trace = CombatRead != null && action is >= GameAction.Left and <= GameAction.Down;
+        worldMovement |= trace;
+#endif
+        if (Held(player, Profile.Players[player].Bindings[(int)action], worldMovement ? action : GameAction.Count)) return true;
+        if (player != 0 || !(TouchMovement(action) || TouchHeld(action))) return false;
+#if ATRIA_FRAME_STATS
+        if (trace && touchMovementEdges[(int)action] is { Id: > 0 } edge)
+        {
+            touchMovementEdges[(int)action] = default;
+            RecordRead(edge, -1, action, true, Environment.TickCount64);
+        }
+#endif
+        return true;
+    }
     internal bool Held(int player, InputBinding[] row, GameAction movement = GameAction.Count)
     {
         foreach (var b in row)

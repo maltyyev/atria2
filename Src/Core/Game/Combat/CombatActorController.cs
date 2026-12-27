@@ -36,6 +36,7 @@ public sealed class CombatActorController : ICombatActorActions
     private uint now;
 #if ATRIA_FRAME_STATS
     internal CombatFrameTimings? DecisionTimings { get; set; }
+    internal CombatResponseProbe? Responses { get; set; }
 #endif
     internal PartySpellDecision? Spells
     {
@@ -143,7 +144,13 @@ public sealed class CombatActorController : ICombatActorActions
         }
         else if (input.Modern is { } modern)
         {
+#if ATRIA_FRAME_STATS
+            Responses?.Begin(actorIndex, image.ControlPlayer, actor.ActionFlags, CombatResponseProbe.Pose.Of(image));
+#endif
             ProcessSemantic(actorIndex, image, modern, milliseconds);
+#if ATRIA_FRAME_STATS
+            Responses?.End(CombatResponseProbe.Pose.Of(image));
+#endif
         }
         else
         {
@@ -316,6 +323,9 @@ public sealed class CombatActorController : ICombatActorActions
                 CombatSemanticControl.AirAttack(image, milliseconds);
             }
             // Do not retain an early attack/jump press until an unrelated future legal state.
+#if ATRIA_FRAME_STATS
+            if (Responses != null) Responses.Discarding = true;
+#endif
             modern.Press(player, CombatAction.Attack);
             modern.Press(player, CombatAction.Jump);
         }

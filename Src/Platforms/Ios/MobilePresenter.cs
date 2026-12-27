@@ -44,6 +44,9 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     }
 #if ATRIA_FRAME_STATS
     private CombatTransfer? transfer;
+    private ICombatResponseTrace? responseTrace;
+    public ICombatResponseTrace? ResponseTrace { set { lock (sync) responseTrace = value; } }
+    public bool TraceResponse { get; private set; }
     private ushort[]? latest565, spare565;
     private bool claimed565;
 
@@ -184,6 +187,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
 #if ATRIA_FRAME_STATS
                 publishedAt = Environment.TickCount64;
                 transfer?.Published(sequence, !compact.IsEmpty, publishedAt);
+                responseTrace?.Published(sequence, publishedAt);
                 publishedStep = step;
                 step = null;
 #endif
@@ -232,7 +236,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
     }
 
     /// <summary>Pass the last copied sequence to reuse the previous destination. Zero requests a full copy.</summary>
-    public int CopyFrame(Span<uint> destination, out int w, out int h, int previousSequence = 0)
+    public int CopyFrame(Span<uint> destination, out int w, out int h, int previousSequence = 0, long pollStart = 0)
     {
         int acquired;
 #if ATRIA_FRAME_STATS
@@ -244,6 +248,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
             h = height;
 #if ATRIA_FRAME_STATS
             TraceCopy = false;
+            TraceResponse = false;
 #endif
             if (!hasFrame) return 0;
             if (destination.Length < w * h) return -1;
@@ -261,6 +266,7 @@ public sealed class MobilePresenter : IFramePresenter, IFrameWaitLimiter, IDispo
                 }
                 else frame.CopyTo(destination);
                 Acquired(previousSequence);
+                TraceResponse = responseTrace?.Acquired(sequence, pollStart) == true;
 #else
                 frame.CopyTo(destination);
 #endif

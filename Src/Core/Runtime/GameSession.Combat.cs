@@ -114,6 +114,16 @@ public sealed partial class GameSession
             host.Overlay = combatControls.Draw;
             CombatFrameResult result;
             var limiter = presenter as IFrameWaitLimiter;
+#if ATRIA_FRAME_STATS
+            var output = presenter as ICombatFrameTransfer;
+            var responses = output == null ? null : new CombatResponseProbe();
+            if (output != null && responses != null)
+            {
+                controls.CombatRead = responses.Read;
+                combat.Execution.Controller.Responses = responses;
+                output.ResponseTrace = responses;
+            }
+#endif
             if (limiter is not null)
                 limiter.WaitBudgetMilliseconds = () => combat.PresentationWaitBudget(gate.Clock.Milliseconds);
             try
@@ -122,10 +132,16 @@ public sealed partial class GameSession
             }
             finally
             {
+#if ATRIA_FRAME_STATS
+                if (output != null) output.ResponseTrace = null;
+                controls.CombatRead = null;
+                combat.Execution.Controller.Responses = null;
+#endif
                 if (limiter is not null) limiter.WaitBudgetMilliseconds = null;
             }
 #if ATRIA_FRAME_STATS
             combat.Execution.Timings.Report();
+            responses?.Report(Console.Out);
 #endif
             host.Overlay = null;
             controls.InBattle = false;

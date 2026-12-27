@@ -16,7 +16,7 @@ public sealed partial class InputRouter
             int token = Token(player, b);
             if (b.Kind != InputKind.Pad || b.Code is < DpadUp or > DpadLeft)
             {
-                if (Take(token)) return true;
+                if (Take(token, action: GameAction.Quick1 + slot)) return true;
                 continue;
             }
 
@@ -32,7 +32,7 @@ public sealed partial class InputRouter
             }
 
             Take(token);
-            if (!Take(chord)) continue;
+            if (!Take(chord, action: GameAction.Quick1 + slot)) continue;
             Take(rt);
             return true;
         }

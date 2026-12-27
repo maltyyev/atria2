@@ -1,5 +1,6 @@
 using Atria.Core.Contracts.Host;
 using Atria.Core.Contracts.Input;
+using Atria.Core.Contracts.Presentation;
 using Atria.Core.Game.Combat;
 using Atria.Core.Game.Dialogue;
 using Atria.Core.Persistence.Controls;
@@ -343,6 +344,17 @@ public static class MobileInputChecks
     }
 
 #if ATRIA_FRAME_STATS
+    private sealed class Response : ICombatResponseTrace
+    {
+        public int Last, Count;
+        public void Published(int sequence, long time) => Last = sequence;
+        public bool Acquired(int sequence, long pollStart)
+        {
+            Count++;
+            return sequence == Last && pollStart == 123;
+        }
+    }
+
     /// <summary>A cached frame must not acknowledge a command. The next newly copied frame owns it.</summary>
     public static void CheckFrameCorrelation()
     {
@@ -362,11 +374,16 @@ public static class MobileInputChecks
             frames.PresentCached(pixels, token);
             frames.CopyFrame(pixels, out _, out _, first);
             Check(!frames.TraceCopy, "Cached frame requested a Metal report.");
+            var response = new Response();
+            frames.ResponseTrace = response;
             frames.ObserveStep(new("world", 20, 24, null, true, true, 1));
             frames.Present(pixels);
-            int second = frames.CopyFrame(pixels, out _, out _, first);
+            int second = frames.CopyFrame(pixels, out _, out _, first, 123);
+            Check(frames.TraceResponse && response.Count == 1, "Missing combat trace on acquired frame.");
             Check(frames.TraceCopy, "Missing Metal report for a newly sampled frame.");
             frames.CopyFrame(pixels, out _, out _, second);
+            Check(!frames.TraceResponse && response.Count == 1, "Duplicate combat trace on repeated frame.");
+            frames.ResponseTrace = null;
             Check(!frames.TraceCopy, "Repeated Metal report for one sample.");
             frames.Present(pixels);
             string trace = log.ToString();

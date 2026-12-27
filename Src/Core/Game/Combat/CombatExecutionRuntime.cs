@@ -152,6 +152,9 @@ public sealed class CombatExecutionRuntime : ICombatControlEffects
     {
         now = sampledMilliseconds;
         frame.PrepareActors(VisualDetail, advanceActorVisuals);
+#if ATRIA_FRAME_STATS
+        Controller.Responses?.Prepare(Runtime.ActorSlots);
+#endif
         if (!Particles.Advance(frame.Items, now, sound, transform, collide))
             Magic.ReleaseActiveMagic();
 

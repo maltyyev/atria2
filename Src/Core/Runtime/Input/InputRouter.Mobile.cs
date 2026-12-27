@@ -9,6 +9,10 @@ namespace Atria.Core.Runtime.Input;
 
 public sealed partial class InputRouter
 {
+#if ATRIA_FRAME_STATS
+    private readonly Edge[] touchMovementEdges = new Edge[4];
+    private readonly bool[] touchDirections = new bool[4];
+#endif
     /// <summary>Sets the Core-selected mobile scene context and its semantic touch layout.</summary>
     public void SetMobileContext(ulong contextId, MobileOverlayKind overlay, bool directionsAreMenu = false)
     {
@@ -33,6 +37,10 @@ public sealed partial class InputRouter
             mobileAxisBlocked = false;
         }
         mobileQuickSector = -1;
+#if ATRIA_FRAME_STATS
+        Array.Clear(touchMovementEdges);
+        Array.Clear(touchDirections);
+#endif
         Array.Clear(mobilePendingActions);
         Array.Clear(mobilePendingQuick);
         Array.Clear(mobilePendingSelection);
@@ -84,6 +92,15 @@ public sealed partial class InputRouter
         if (pressed != MobileTouchButtons.None || axisMoved)
             RecordInputActivity(InputSourceKind.Touch, 0, touchTime);
         mobileTouch = state;
+#if ATRIA_FRAME_STATS
+        if (CombatRead != null)
+            for (int i = 0; i < touchDirections.Length; i++)
+            {
+                bool down = TouchMovement((GameAction)i);
+                if (down != touchDirections[i]) touchMovementEdges[i] = down ? Capture(touchTime) : default;
+                touchDirections[i] = down;
+            }
+#endif
     }
 
     private void QueueNavigationDirections(MobileTouchButtons pressed, bool menu)
@@ -188,5 +205,6 @@ public sealed partial class InputRouter
     }
 
     private bool TakeTouchQuick(int player, int slot)
-        => player == 0 && mobileOverlay == MobileOverlayKind.Combat && Consume(ref mobilePendingQuick[slot]);
+        => player == 0 && mobileOverlay == MobileOverlayKind.Combat
+            && Consume(ref mobilePendingQuick[slot], action: GameAction.Quick1 + slot);
 }

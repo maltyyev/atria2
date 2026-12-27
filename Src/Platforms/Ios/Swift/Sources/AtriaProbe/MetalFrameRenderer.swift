@@ -18,6 +18,7 @@ import QuartzCore
 #if ATRIA_FRAME_STATS
     let stats = FrameStatistics()
     private var sampledCopy: Double?
+    private var responsePoll: Double?
 
     /// Keep the sampled sequence through drawable misses. A replacement never counts as a submission.
     private func finishSample(committedAt: Double?) {
@@ -97,6 +98,7 @@ import QuartzCore
 #if ATRIA_FRAME_STATS
         path.errorCheck = split()
         var trace: Int32 = 0
+        let responseStart = stamp
         let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence, &trace)
 #else
         let sequence = atria_frame(pixels, Int32(Self.maximumPixels), &frameWidth, &frameHeight, lastSequence, nil)
@@ -121,7 +123,11 @@ import QuartzCore
                 withBytes: pixels, bytesPerRow: Int(frameWidth) * 4)
 #if ATRIA_FRAME_STATS
             finishSample(committedAt: nil)
-            if trace != 0 { sampledCopy = stamp }
+            if trace & 1 != 0 { sampledCopy = stamp }
+            if responsePoll != nil {
+                AppLog.response(sequence: lastSequence, elapsedUs: -1)
+            }
+            responsePoll = trace & 2 != 0 ? responseStart : nil
 #endif
             lastSequence = sequence
             needsPresentation = true
@@ -155,6 +161,16 @@ import QuartzCore
             encoder.setFragmentTexture(texture, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             encoder.endEncoding()
+#if ATRIA_FRAME_STATS
+            if let poll = responsePoll {
+                responsePoll = nil
+                let id = lastSequence
+                drawable.addPresentedHandler { frame in
+                    let shown = frame.presentedTime
+                    AppLog.response(sequence: id, elapsedUs: shown >= poll ? Int(((shown - poll) * 1_000_000).rounded()) : -1)
+                }
+            }
+#endif
             command.present(drawable)
             command.commit()
 #if ATRIA_FRAME_STATS

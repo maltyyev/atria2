@@ -38,6 +38,17 @@ enum AppLog {
         }
     }
 
+#if ATRIA_FRAME_STATS
+    // Keep per-button file synchronization off both the game and display threads.
+    static func response(sequence: Int32, elapsedUs: Int) {
+        queue.async {
+            let line = "CombatShown sequence=\(sequence) pollToShownUs=\(elapsedUs)\n"
+            do { try file?.write(contentsOf: Data(line.utf8)) }
+            catch { NSLog("Atria response log write failed") }
+        }
+    }
+#endif
+
     static func close() {
         queue.sync {
             do { try file?.close() }

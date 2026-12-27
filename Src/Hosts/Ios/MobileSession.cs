@@ -121,13 +121,19 @@ public sealed class MobileSession
     /// <summary>Copies the current owned frame while protecting it from session disposal.</summary>
     public int CopyFrame(Span<uint> destination, out int width, out int height, int previousSequence, out int trace)
     {
+#if ATRIA_FRAME_STATS
+        long pollStart = Environment.TickCount64;
+#endif
         lock (sync)
         {
             trace = 0;
             if (presenter is null) { width = height = 0; return 0; }
-            int sequence = presenter.CopyFrame(destination, out width, out height, previousSequence);
 #if ATRIA_FRAME_STATS
+            int sequence = presenter.CopyFrame(destination, out width, out height, previousSequence, pollStart);
             if (presenter.TraceCopy) trace = 1;
+            if (presenter.TraceResponse) trace |= 2;
+#else
+            int sequence = presenter.CopyFrame(destination, out width, out height, previousSequence);
 #endif
             return sequence;
         }

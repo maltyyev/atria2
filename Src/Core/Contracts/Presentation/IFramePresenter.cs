@@ -6,6 +6,7 @@ namespace Atria.Core.Contracts.Presentation;
 public readonly record struct SceneCommand(long Id, Input.InputSourceKind Device, string Action, bool Held,
     ulong CaptureContext, ulong ReadContext, long Captured, long Taken, long? Changed = null, string? Change = null)
 {
+    public long Routed { get; init; }
     /// <summary>Sample only observable changes. A command may have no tracked immediate effect.</summary>
     public SceneCommand WithChange(string? change) =>
         change == null ? this : this with { Change = change, Changed = Environment.TickCount64 };
@@ -21,9 +22,17 @@ public interface ISceneStepObserver
     void ObserveStep(SceneStepTiming timing);
 }
 
+/// <summary>Called under the frame lock. A copy can skip multiple producer publications.</summary>
+public interface ICombatResponseTrace
+{
+    void Published(int sequence, long time);
+    bool Acquired(int sequence, long pollStart);
+}
+
 /// <summary>Optional B experiment. A successful handoff owns a copy, never the game buffer.</summary>
 public interface ICombatFrameTransfer
 {
+    ICombatResponseTrace? ResponseTrace { set; }
     void BeginCombatTransfer(bool onDemand);
     bool TryPublishCombat565(ReadOnlySpan<ushort> pixels);
 }

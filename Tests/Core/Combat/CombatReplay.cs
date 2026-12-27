@@ -28,7 +28,7 @@ internal static class CombatReplay
         public override string ToString() => $"{Milliseconds},{Key},{X},{Y}";
     }
 
-    private static CombatExecutionHost Open(string root, Trial trial, bool auto)
+    internal static CombatExecutionHost Open(string root, Trial trial, bool auto)
     {
         var host = new CombatExecutionHost(root, trial.Entry, trial.Party, trial.Random, trial.Bindings,
             trial.Input, () => -10000, trial, () => trial.Now, Start);
